@@ -1,3 +1,5 @@
+/release/
+*.jks
 /.idea/
 *.iml
 .gradle
