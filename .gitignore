@@ -1,12 +1,7 @@
+/.idea/
 *.iml
 .gradle
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
 .DS_Store
 /build
 /captures
@@ -14,9 +9,7 @@
 .cxx
 local.properties
 /app/release/
-/.idea/other.xml
 /.kotlin/sessions/
-/.idea/deviceManager.xml
 /music/production/release/baselineProfiles/0/music-production-release.dm
 /music/production/release/baselineProfiles/1/music-production-release.dm
 /music/production/release/music-production-release.apk
