@@ -1,3 +1,5 @@
+<img src="music/src/main/assets/server/app_icon.svg" width="128" alt="Funkloch icon">
+
 # Funkloch
 
 Funkloch is an Android music player and an unofficial fork of [Felicity by Hamza417](https://github.com/Hamza417/Felicity), modified in 2026.
@@ -5,6 +7,8 @@ Funkloch is an Android music player and an unofficial fork of [Felicity by Hamza
 Alongside local playback, the fork adds Subsonic/gonic browsing and streaming, internet radio, podcasts, and ListenBrainz-compatible scrobbling. Downloads can use smaller transcoded files or the originals.
 
 The app has no time limit, activation keys, store purchases or promotional links. The Wi-Fi player serves its icons locally. Optional lyrics and artist lookups remain off by default.
+
+Pictures of the app are in the [wiki](https://github.com/robot3498712/funkloch/wiki).
 
 ## Build
 
