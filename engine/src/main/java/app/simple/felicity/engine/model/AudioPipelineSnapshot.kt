@@ -46,6 +46,8 @@ data class AudioPipelineSnapshot(
         val replayGainAlbumGain: String?,
         val replayGainAlbumPeak: String?,
         val appliedReplayGainDb: Float,
+        val replayGainSource: app.simple.felicity.engine.audio.GainSource? = null,
+        val replayGainEnabled: Boolean = false,
 
         /**
          * Active audio output API mode.

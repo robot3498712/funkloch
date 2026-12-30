@@ -37,6 +37,7 @@ import app.simple.felicity.dialogs.player.WaveformMenu.Companion.showWaveformMen
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.usb.UsbDacManager
+import app.simple.felicity.engine.managers.AudioPipelineManager
 import app.simple.felicity.engine.utils.PcmInfoFormatter
 import app.simple.felicity.extensions.fragments.BasePlayerFragment.Companion.RAPID_SKIP_WINDOW_MS
 import app.simple.felicity.glide.util.ArtCoverDiag
@@ -235,7 +236,6 @@ abstract class BasePlayerFragment : MediaFragment() {
         requireHiddenMiniPlayer()
         requireImmersiveMode()
         updateState()
-        setVisualizerState()
         setLyricsState()
         updateMediaControlOverlap()
         updateSleepTimerIcon()
@@ -360,17 +360,7 @@ abstract class BasePlayerFragment : MediaFragment() {
             }
 
             override fun onPlayClick() {
-                // If the service was killed while the app was open, reconnect first
-                // then flip the play state — nobody wants to tap play and get silence.
-                val baseActivity = activity as? app.simple.felicity.extensions.activities.BaseActivity
-                if (baseActivity != null && !MediaPlaybackManager.isPlaying()
-                        && baseActivity.mediaController == null) {
-                    baseActivity.ensureServiceRunning {
-                        MediaPlaybackManager.flipState()
-                    }
-                } else {
-                    MediaPlaybackManager.flipState()
-                }
+                MediaPlaybackManager.flipState()
             }
 
             override fun onForwardStep() {
@@ -429,6 +419,20 @@ abstract class BasePlayerFragment : MediaFragment() {
         pcmInfo.setOnLongClickListener {
             PlayerPreferences.setPcmInfoMode((PlayerPreferences.getPcmInfoMode() + 1) % 3)
             true
+        }
+
+        // Radio stations send the title of the current song.
+        viewLifecycleOwner.lifecycleScope.launch {
+            AudioPipelineManager.radioTitleFlow.collect { radio ->
+                if (radio != null && radio.first == MediaPlaybackManager.getCurrentSong()?.id?.toString()) artist.text = radio.second
+            }
+        }
+
+        // The format of a stream is only known once it plays.
+        viewLifecycleOwner.lifecycleScope.launch {
+            AudioPipelineManager.transcodeFlow.collect {
+                MediaPlaybackManager.getCurrentSong()?.let { pcmInfo.text = PcmInfoFormatter.formatPcmInfo(it) }
+            }
         }
 
         // Observe repeat mode changes from the service (e.g. on startup).
@@ -571,7 +575,22 @@ abstract class BasePlayerFragment : MediaFragment() {
         shuffleMediaItems(songs = MediaPlaybackManager.getSongs())
     }
 
+    private var visualizerStarted = false
+
+    override fun onStart() {
+        super.onStart()
+        visualizerStarted = true
+        setVisualizerState()
+    }
+
+    override fun onStop() {
+        visualizerStarted = false
+        VisualizerManager.processor?.clearDirectOutput(visualizer)
+        super.onStop()
+    }
+
     private fun setVisualizerState() {
+        if (!visualizerStarted) return
         if (PlayerPreferences.isVisualizerEnabled() && shouldShowProcessors()) {
             // Wire the visualizer view's twin buffers directly to the audio processor so the
             // audio thread can write FFT magnitudes without any intermediate coroutine hop.
@@ -584,7 +603,7 @@ abstract class BasePlayerFragment : MediaFragment() {
                     visualizer
             )
         } else {
-            VisualizerManager.processor?.clearDirectOutput()
+            VisualizerManager.processor?.clearDirectOutput(visualizer)
         }
 
         visualizer.visibility = if (PlayerPreferences.isVisualizerEnabled()) View.VISIBLE else View.GONE
@@ -751,9 +770,6 @@ abstract class BasePlayerFragment : MediaFragment() {
     override fun onDestroyView() {
         handler.removeCallbacks(immersiveFadeRunnable)
         handler.removeCallbacks(waveformLoadRunnable)
-        // Release the direct twin-buffer connection so the audio thread no longer holds
-        // a WeakReference to the now-destroyed visualizer view.
-        VisualizerManager.processor?.clearDirectOutput()
         super.onDestroyView()
         imagePageAdapter = null
     }

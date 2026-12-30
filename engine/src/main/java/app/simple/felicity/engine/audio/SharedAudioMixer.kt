@@ -11,19 +11,18 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import app.simple.felicity.engine.audio.SharedAudioMixer.Companion.BLOCK_FRAMES
-import app.simple.felicity.engine.audio.SharedAudioMixer.Companion.CLIP_KNEE
 import app.simple.felicity.preferences.AudioPreferences
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 
 /**
  * Pulls decoded audio from the [VirtualAudioSink] of each ExoPlayer, brings every source to a
@@ -483,7 +482,7 @@ class SharedAudioMixer(
                 syncFlush(s, s.block.generation)
                 if (!hwConfigured && !configureHardware(s.block.sampleRate, s.block.channels)) return
             }
-            s.append(outRate, outChannels, s.sink.softwareVolume * s.sink.replayGainLinear)
+            s.append(outRate, outChannels, s.sink.softwareVolume)
         }
     }
 
@@ -506,6 +505,13 @@ class SharedAudioMixer(
             if (!s.sink.isActive) continue
             val take = min(n, s.readyFrames)
             if (take == 0) continue
+            val rg = s.sink.sourceGain
+            s.replayGain.update(s.levelled(rg, take, channels, outRate), rg.track, outRate)
+            for (frame in 0 until take) {
+                val scale = s.replayGain.next()
+                for (channel in 0 until channels) s.ready[frame * channels + channel] *= scale
+            }
+            s.sink.appliedGain = s.replayGain.value
             val env = s.envelope
             if (!env.active) {
                 for (k in 0 until take * channels) mixBuf[k] += s.ready[k]
@@ -536,18 +542,6 @@ class SharedAudioMixer(
             if (env.active && !env.waitForFirstFrame && env.doneFrames >= env.totalFrames) finishEnvelope(s)
         }
         return true
-    }
-
-    /**
-     * Transparent up to [CLIP_KNEE], then a tanh roll-off that approaches full scale. It has no
-     * gain change below the knee, so a lone source plays identically before and after a crossfade
-     * while a loud overlap of two sources is still kept in range.
-     */
-    private fun softClip(x: Float): Float {
-        val a = abs(x)
-        if (a <= CLIP_KNEE) return x
-        val shaped = CLIP_KNEE + CLIP_HEADROOM * tanh((a - CLIP_KNEE) / CLIP_HEADROOM)
-        return if (x < 0f) -shaped else shaped
     }
 
     private fun writeOutput(frames: Int, channels: Int) {
@@ -656,6 +650,26 @@ class SharedAudioMixer(
      */
     private class Source(val sink: VirtualAudioSink) {
         val block = VirtualAudioSink.SourceBlock()
+        val replayGain = ReplayGainRamp()
+        private var live: LiveLevel? = null
+        private var liveTrack = -1L
+
+        /** The gain for the next [frames] of [ready], for a live stream following its loudness. */
+        fun levelled(gain: VirtualAudioSink.SourceGain, frames: Int, channels: Int, rate: Int): Float {
+            val stream = gain.live
+            if (stream == null) {
+                live = null
+                return gain.linear
+            }
+            val level = live?.takeIf { liveTrack == gain.track } ?: LiveLevel(20f * log10(gain.linear), stream.known).also {
+                live = it
+                liveTrack = gain.track
+            }
+            // While ducked the stream is quieter than it really is.
+            if (sink.softwareVolume >= 1f && level.feed(ready, frames, channels, rate)) stream.remember(level.lufs)
+            return 10f.pow(level.db / 20f)
+        }
+
         val envelope = GainEnvelope()
         var seenGeneration = sink.flushGeneration
 
@@ -812,7 +826,5 @@ class SharedAudioMixer(
         private const val STARVED_MS = 4L
         private const val BUSY_RETRY_MS = 3L
         private const val ERROR_RETRY_MS = 100L
-        private const val CLIP_KNEE = 0.85f
-        private const val CLIP_HEADROOM = 1f - CLIP_KNEE
     }
 }

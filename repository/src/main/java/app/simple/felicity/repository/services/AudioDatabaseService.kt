@@ -56,9 +56,9 @@ class AudioDatabaseService : Service() {
 
     companion object {
         private const val TAG = "AudioDatabaseService"
-        private const val ACTION_START_SCAN = "app.simple.felicity.ACTION_START_SCAN"
-        private const val ACTION_REFRESH_SCAN = "app.simple.felicity.ACTION_REFRESH_SCAN"
-        private const val ACTION_WIPE_SCAN = "app.simple.felicity.ACTION_WIPE_SCAN"
+        private const val ACTION_START_SCAN = "io.github.robot3498712.funkloch.ACTION_START_SCAN"
+        private const val ACTION_REFRESH_SCAN = "io.github.robot3498712.funkloch.ACTION_REFRESH_SCAN"
+        private const val ACTION_WIPE_SCAN = "io.github.robot3498712.funkloch.ACTION_WIPE_SCAN"
 
         /**
          * Start the audio database scan service (skips if a scan is already running).

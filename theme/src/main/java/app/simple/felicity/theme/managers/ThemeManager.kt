@@ -37,7 +37,7 @@ object ThemeManager {
             listeners.forEach { listener -> listener.onThemeChanged(value, bool) }
         }
 
-    var accent = Accent(0, 0, "Felicity")
+    var accent = Accent(0, 0, "Funkloch")
         set(value) {
             field = value
             listeners.forEach { it.onAccentChanged(accent) }

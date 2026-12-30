@@ -114,12 +114,14 @@
             android:layout_height="1px"
             android:layout_width="match_parent" />
 
-        <app.simple.felicity.decorations.theme.ThemeLinearLayout
+        <app.simple.felicity.decorations.padding.PaddingAwareLinearLayout
             android:elevation="@dimen/app_views_elevation"
             android:layout_height="wrap_content"
             android:layout_width="match_parent"
             android:orientation="horizontal"
-            android:padding="@dimen/padding_10">
+            android:padding="@dimen/padding_10"
+            app:navigationPaddingRequired="true"
+            app:statusPaddingRequired="false">
 
             <app.simple.felicity.decorations.ripple.DynamicRippleTextView
                 android:id="@+id/close"
@@ -147,6 +149,6 @@
                 app:appFontStyle="bold"
                 app:textColorStyle="accent" />
 
-        </app.simple.felicity.decorations.theme.ThemeLinearLayout>
+        </app.simple.felicity.decorations.padding.PaddingAwareLinearLayout>
     </app.simple.felicity.decorations.theme.ThemeLinearLayout>
 </FrameLayout>

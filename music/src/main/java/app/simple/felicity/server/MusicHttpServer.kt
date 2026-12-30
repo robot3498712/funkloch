@@ -3,11 +3,8 @@ package app.simple.felicity.server
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
-import androidx.core.graphics.scale
 import androidx.core.net.toUri
-import app.simple.felicity.R
 import app.simple.felicity.core.constants.ThemeConstants
 import app.simple.felicity.preferences.AppearancePreferences
 import app.simple.felicity.repository.covers.AudioCover
@@ -32,7 +29,7 @@ import java.io.InputStream
  * - `GET /`                            — Serves the bundled `index.html` web player.
  * - `GET /style.css`                   — Serves the bundled stylesheet.
  * - `GET /player.js`                   — Serves the bundled JavaScript.
- * - `GET /app-icon`                    — Serves the round launcher icon as PNG.
+ * - `GET /app-icon`                    — Serves the Funkloch icon as SVG.
  * - `GET /api/theme`                   — Current accent color + dark/light mode as JSON.
  * - `GET /api/songs`                   — JSON array of all available songs.
  * - `GET /api/songs/{id}/stream`       — Byte-range-aware audio streaming.
@@ -66,9 +63,6 @@ class MusicHttpServer(
     /** ID → Audio map, rebuilt whenever the songs endpoint is queried. */
     private var audioCache: Map<Long, Audio> = emptyMap()
 
-    /** Cached round launcher icon PNG bytes, generated once on first request. */
-    private var iconBytes: ByteArray? = null
-
     override fun serve(session: IHTTPSession): Response {
         return try {
             when (session.method) {
@@ -91,7 +85,7 @@ class MusicHttpServer(
         val uri = session.uri
         return when {
             uri == "/" || uri == "/index.html" -> serveAsset("server/index.html", MIME_HTML)
-            uri == "/app-icon" -> serveAppIcon()
+            uri == "/app-icon" -> serveAsset("server/app_icon.svg", "image/svg+xml")
             uri == "/api/theme" -> serveTheme()
             uri == "/api/songs" -> serveSongList()
             uri == "/api/albums" -> serveAlbums()
@@ -153,6 +147,9 @@ class MusicHttpServer(
         val audio = findAudio(id) ?: return notFound("Song not found")
         val audioUri = audio.uri.toUri()
         return try {
+            if (audioUri.authority == context.packageName + ".subsonic") {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Read only")
+            }
             // Ask the system to delete the file through its own content provider.
             // This works for both MediaStore and SAF URIs, so no raw File tricks needed.
             val deleted = context.contentResolver.delete(audioUri, null, null)
@@ -177,32 +174,6 @@ class MusicHttpServer(
     private fun serveAsset(path: String, mimeType: String): Response {
         val text = context.assets.open(path).bufferedReader().use { it.readText() }
         return newFixedLengthResponse(Response.Status.OK, mimeType, text)
-    }
-
-    /**
-     * Serves the app icon as a PNG image.
-     *
-     * Prefers the bundled `server/app_icon.png` asset (if the user has placed one), and
-     * falls back to decoding the round launcher icon from mipmap resources when the asset
-     * is not present. Result is cached after the first request.
-     */
-    private fun serveAppIcon(): Response {
-        if (iconBytes == null) {
-            iconBytes = try {
-                context.assets.open("server/app_icon.png").use { it.readBytes() }
-            } catch (_: Exception) {
-                val src = BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_round)
-                val out = ByteArrayOutputStream()
-                src.scale(128, 128) /* scale to 128×128 */
-                    .compress(Bitmap.CompressFormat.PNG, 100, out)
-                out.toByteArray()
-            }
-        }
-        val bytes = iconBytes!!
-        return newFixedLengthResponse(
-                Response.Status.OK, "image/png",
-                ByteArrayInputStream(bytes), bytes.size.toLong()
-        )
     }
 
     private fun serveSongList(): Response {

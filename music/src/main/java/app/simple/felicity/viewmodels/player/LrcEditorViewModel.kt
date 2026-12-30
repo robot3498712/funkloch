@@ -1,5 +1,8 @@
 package app.simple.felicity.viewmodels.player
 
+import androidx.media3.common.C
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.simple.felicity.engine.subsonic.SubsonicDataSource
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
@@ -207,7 +210,12 @@ class LrcEditorViewModel @AssistedInject constructor(
     }
 
     private fun initLocalPlayer() {
-        localPlayer = ExoPlayer.Builder(getApplication()).build().also { player ->
+        localPlayer = ExoPlayer.Builder(getApplication())
+            .setMediaSourceFactory(DefaultMediaSourceFactory(
+                    SubsonicDataSource.factory(getApplication())))
+            .setWakeMode(if (audio.uri.contains(".subsonic/song/")) C.WAKE_MODE_NETWORK
+                         else C.WAKE_MODE_NONE)
+            .build().also { player ->
             player.setMediaItem(MediaItem.fromUri(audio.uri.toUri()))
             player.prepare()
             player.addListener(object : Player.Listener {

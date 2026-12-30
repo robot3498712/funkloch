@@ -1,5 +1,7 @@
 package app.simple.felicity.repository.repositories
 
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.subsonic.SubsonicStore
 import android.content.Context
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
@@ -399,6 +401,7 @@ class AudioRepository @Inject constructor(
      * Returns null if the URI is not a proper SAF document URI (shouldn't happen in practice).
      */
     private fun docIdOf(uri: String): String? {
+        if (uri.contains(".subsonic/song/")) return null
         return try {
             DocumentsContract.getDocumentId(uri.toUri())
         } catch (_: Exception) {
@@ -1041,6 +1044,9 @@ class AudioRepository @Inject constructor(
      * @param audio The audio object to delete
      */
     suspend fun deleteAudio(audio: Audio) = withContext(Dispatchers.IO) {
+        if (SongUri.parse(audio.uri, context.packageName) != null) {
+            return@withContext SubsonicStore.remove(context, audio)
+        }
         audioDatabase.audioDao()?.delete(audio)
             ?: throw IllegalStateException("AudioDao is null")
     }
@@ -1078,7 +1084,7 @@ class AudioRepository @Inject constructor(
      */
     suspend fun searchByTitle(title: String): MutableList<Audio> = withContext(Dispatchers.IO) {
         val normalizedQuery = title.normalizeForSearch()
-        val query = "SELECT * FROM audio WHERE title_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val query = "SELECT * FROM audio WHERE is_available = 1 AND title_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
         val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
@@ -1088,7 +1094,7 @@ class AudioRepository @Inject constructor(
      */
     suspend fun searchByArtist(artist: String): MutableList<Audio> = withContext(Dispatchers.IO) {
         val normalizedQuery = artist.normalizeForSearch()
-        val query = "SELECT * FROM audio WHERE artist_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val query = "SELECT * FROM audio WHERE is_available = 1 AND artist_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
         val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
@@ -1098,7 +1104,7 @@ class AudioRepository @Inject constructor(
      */
     suspend fun searchByAlbum(album: String): MutableList<Audio> = withContext(Dispatchers.IO) {
         val normalizedQuery = album.normalizeForSearch()
-        val query = "SELECT * FROM audio WHERE album_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val query = "SELECT * FROM audio WHERE is_available = 1 AND album_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
         val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
@@ -1253,7 +1259,7 @@ class AudioRepository @Inject constructor(
      */
     suspend fun getAudioSorted(sortColumn: String, ascending: Boolean = true): MutableList<Audio> = withContext(Dispatchers.IO) {
         val order = if (ascending) "ASC" else "DESC"
-        val query = "SELECT * FROM audio ORDER BY $sortColumn COLLATE NOCASE $order"
+        val query = "SELECT * FROM audio WHERE is_available = 1 ORDER BY $sortColumn COLLATE NOCASE $order"
         executeRawQuery(query, null)
     }
 
@@ -1263,7 +1269,7 @@ class AudioRepository @Inject constructor(
      * @return List of audio files in the specified genre
      */
     suspend fun getAudioByGenre(genre: String): MutableList<Audio> = withContext(Dispatchers.IO) {
-        val query = "SELECT * FROM audio WHERE genre = ? ORDER BY title COLLATE NOCASE ASC"
+        val query = "SELECT * FROM audio WHERE is_available = 1 AND genre = ? ORDER BY title COLLATE NOCASE ASC"
         val args = arrayOf<Any>(genre)
         executeRawQuery(query, args)
     }
@@ -1283,7 +1289,7 @@ class AudioRepository @Inject constructor(
      * @return List of audio files in the specified album
      */
     suspend fun getAudioByAlbumId(albumId: Long): MutableList<Audio> = withContext(Dispatchers.IO) {
-        val query = "SELECT * FROM audio WHERE album_id = ? ORDER BY track ASC"
+        val query = "SELECT * FROM audio WHERE is_available = 1 AND album_id = ? ORDER BY track ASC"
         val args = arrayOf<Any>(albumId)
         executeRawQuery(query, args)
     }

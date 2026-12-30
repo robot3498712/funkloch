@@ -333,7 +333,7 @@ class LoaderNotification(private val context: Context) {
         }
 
         return NotificationCompat.Builder(context, SCAN_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_felicity_full)
+            .setSmallIcon(R.drawable.ic_funkloch_notification)
             .setContentTitle(context.getString(R.string.scanning_library))
             .setContentText(text)
             .setProgress(

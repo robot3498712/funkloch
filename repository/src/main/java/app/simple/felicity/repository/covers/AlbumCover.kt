@@ -34,6 +34,10 @@ object AlbumCover {
      */
     fun load(context: Context, album: Album): Bitmap {
         if (album.songPaths.isNotEmpty()) {
+            if (album.songPaths.first().startsWith("content://" + context.packageName + ".subsonic/")) {
+                return BaseCoverLoader.loadEmbeddedArtwork(context, android.net.Uri.parse(album.songPaths.first()))
+                    ?: BaseCoverLoader.loadEmptyAudioCover(context)
+            }
             if (LibraryPreferences.isUseMediaStoreArtwork()) {
                 // Primary: grab the pre-indexed album art straight from MediaStore.
                 val uri = context.loadCoverFromMediaStore(album.songPaths.first())
@@ -52,6 +56,6 @@ object AlbumCover {
             }
         }
 
-        return BaseCoverLoader.loadEmptyAudioCover()
+        return BaseCoverLoader.loadEmptyAudioCover(context)
     }
 }

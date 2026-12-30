@@ -469,7 +469,7 @@ class PipelineScorerTest {
                 PipelineScorePreferences.DEFAULT
         )
         val software = PipelineScorer.score(
-                snapshot(decoderName = "Felicity Native FFmpeg Decoder"),
+                snapshot(decoderName = "Funkloch Native FFmpeg Decoder"),
                 PipelineScorePreferences.DEFAULT
         )
 

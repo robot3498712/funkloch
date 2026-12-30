@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object AudioPipelineManager {
 
     private val _snapshotFlow = MutableStateFlow<AudioPipelineSnapshot?>(null)
+    internal val subscriptionCount get() = _snapshotFlow.subscriptionCount
 
     /**
      * Read-only view of the most-recently pushed [AudioPipelineSnapshot].
@@ -32,6 +33,14 @@ object AudioPipelineManager {
      * computed after the service starts.
      */
     val snapshotFlow: StateFlow<AudioPipelineSnapshot?> = _snapshotFlow.asStateFlow()
+
+    /** Media ID and codec of the current track while the server streams it in another format than the original. */
+    val transcodeFlow: StateFlow<Pair<String, String>?> get() = _transcodeFlow
+    internal val _transcodeFlow = MutableStateFlow<Pair<String, String>?>(null)
+
+    /** Media ID and song title of the radio station that is playing, as sent by the station. */
+    val radioTitleFlow: StateFlow<Pair<String, String>?> get() = _radioTitleFlow
+    internal val _radioTitleFlow = MutableStateFlow<Pair<String, String>?>(null)
 
     private val _refreshRequestFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

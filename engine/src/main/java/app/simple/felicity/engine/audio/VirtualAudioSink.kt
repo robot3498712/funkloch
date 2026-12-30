@@ -107,8 +107,19 @@ class VirtualAudioSink(
      * and deliberately not reset by [flush] so a seek within the same track keeps its gain.
      * Applied per source by the mixer, which lets an outgoing track fade with its own gain.
      */
+    class SourceGain(val linear: Float, val track: Long, val live: Live?)
     @Volatile
-    var replayGainLinear = 1.0f
+    var sourceGain = SourceGain(1f, 0, null)
+        private set
+
+    @Volatile
+    var appliedGain = 1f
+        internal set
+
+    fun setReplayGain(gain: ItemGain, newTrack: Boolean = true) {
+        if (newTrack || !isPlaying) appliedGain = gain.linear
+        sourceGain = SourceGain(gain.linear, sourceGain.track + if (newTrack) 1L else 0L, gain.live)
+    }
 
     val isActive: Boolean
         get() = isPlaying && !isMuted

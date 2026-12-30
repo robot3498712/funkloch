@@ -148,7 +148,7 @@
     <string name="setup">Configurazione</string>
     <string name="shadow_effect_summary">Attiva o disattiva gli effetti ombra su alcune icone e copertine di album nell\'app.</string>
     <string name="rounded_corners">Angoli arrotondati</string>
-    <string name="desc_data_collect">Felicity non raccoglie alcun dato.</string>
+    <string name="desc_data_collect">Funkloch non raccoglie alcun dato.</string>
     <string name="desc_setup">Prima di procedere si consiglia di eseguire le azioni necessarie per assicurarsi che tutte le funzionalità dell\'app funzionino.</string>
     <string name="required">Richiesto</string>
     <string name="granted">Concesso</string>
@@ -156,9 +156,9 @@
     <string name="post_notifications">Invia notifiche</string>
     <string name="desc_post_notifications">Necessario per mostrare il lettore multimediale e altre notifiche importanti.</string>
     <string name="storage_folder_access">Accesso alle cartelle di archiviazione</string>
-    <string name="desc_storage_folder_access">Tocca per scegliere le cartelle musicali che vuoi far scansionare a Felicity. Puoi aggiungere altre cartelle in seguito dalle impostazioni della Libreria. Non è richiesta un\'ampia autorizzazione di archiviazione, solo le cartelle che scegli.</string>
+    <string name="desc_storage_folder_access">Tocca per scegliere le cartelle musicali che vuoi far scansionare a Funkloch. Puoi aggiungere altre cartelle in seguito dalle impostazioni della Libreria. Non è richiesta un\'ampia autorizzazione di archiviazione, solo le cartelle che scegli.</string>
     <string name="read_media_audio">Leggi file audio multimediali</string>
-    <string name="desc_read_media_audio">Permette a Felicity di leggere i file audio dal MediaStore.</string>
+    <string name="desc_read_media_audio">Permette a Funkloch di leggere i file audio dal MediaStore.</string>
     <string name="no_folders_granted">Nessuna cartella aggiunta ancora. Tocca sopra per scegliere una cartella musicale.</string>
     <string name="start_app_now">Avvia l\'app ora</string>
     <string name="audio">Audio</string>
@@ -173,7 +173,7 @@
     <string name="delete_audio_summary">%1$s verrà eliminato definitivamente dalla memoria.</string>
     <string name="gapless_playback">Riproduzione senza interruzioni</string>
     <string name="gapless_playback_summary">Riproduci file audio senza interruzioni (gapless).</string>
-    <string name="high_resolution_output_summary">"Abilita la modalità Hi-Res (32bit Float) al posto della modalità standard 16bit. È richiesto un dispositivo supportato altrimenti la qualità potrebbe diminuire invece di migliorare."</string>
+    <string name="high_resolution_output_summary">Hi-Res è utile solo per sorgenti oltre i 16 bit, come FLAC a 24 bit. Nessun vantaggio per MP3 o Opus.</string>
     <string name="audio_information">Informazioni audio</string>
     <string name="playback_info">Info di riproduzione</string>
     <string name="played">Riprodotti</string>
@@ -263,14 +263,18 @@
     <string name="pitch">Tonalità</string>
     <string name="playback_speed">Velocità</string>
     <string name="replay_gain">Normalizzazione</string>
-    <string name="auto_replay_gain">Normalizzazione automatica</string>
-    <string name="auto_replay_gain_summary">Applica automaticamente il valore del guadagno incorporato nei tag ReplayGain di ciascun brano quando inizia una nuova canzone. La manopola Replay Gain nell\'equalizzatore funziona ancora in aggiunta a questo.</string>
+    <string name="auto_replay_gain">Uniforma il volume</string>
+    <string name="estimated_gain">%1$s (stimato)</string>
+    <string name="auto_replay_gain_summary">Riproduce i brani a un volume simile. Quelli senza dati di loudness vengono misurati su questo telefono in background.</string>
+    <string name="loudness_progress">%1$d brani su %2$d misurati.</string>
+    <string name="measured_gain">%1$s (misurato)</string>
+    <string name="live_gain">%1$s (in tempo reale)</string>
     <string name="replay_gain_mode">Modalità Replay Gain</string>
-    <string name="replay_gain_mode_summary">Scegli se utilizzare il tag di guadagno della traccia o quello dell\'intero album.</string>
+    <string name="replay_gain_mode_summary">Brano – Riproduce i brani a volume simile. Ideale in movimento. Album – Mantiene le differenze di volume all’interno di un album.</string>
     <string name="replay_gain_track">Traccia</string>
-    <string name="replay_gain_track_summary">Usa il valore di guadagno incorporato nei tag ReplayGain di ogni traccia.</string>
+    <string name="replay_gain_track_summary">Riproduce i brani a volume simile. Ideale in movimento.</string>
     <string name="replay_gain_album">Album</string>
-    <string name="replay_gain_album_summary">Usa il valore di guadagno incorporato nei tag ReplayGain a livello di album.</string>
+    <string name="replay_gain_album_summary">Mantiene le differenze di volume all’interno di un album.</string>
     <string name="reverb">Riverbero</string>
     <string name="reverb_mix">Mix</string>
     <string name="reverb_fade">Dissolvenza</string>
@@ -349,24 +353,6 @@
     <string name="about">Informazioni</string>
     <string name="about_desc">Informazioni generali e dettagli sulla versione.</string>
     <string name="version">Versione</string>
-    <string name="socials">Social</string>
-    <string name="telegram_channel_summary">Unisciti al canale Telegram dell\'app per tutti gli aggiornamenti relativi all\'app.</string>
-    <string name="enter_license_key">Inserisci chiave di licenza</string>
-    <string name="enter_license_key_summary">Inserisci qui la chiave di licenza acquistata da Gumroad.</string>
-    <string name="purchase">Acquista</string>
-    <string name="purchase_desc">Acquista e attiva la versione completa dell\'app.</string>
-    <string name="verify">Verifica</string>
-    <string name="verifying_license">Verifica della licenza</string>
-    <string name="trial">Prova</string>
-    <string name="trial_period_summary">%1$d giorni rimanenti nel periodo di prova.</string>
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">Prova scaduta</string>
-    <string name="trial_expired_message">Il tuo periodo di prova gratuito è terminato. Acquista la versione completa per continuare a goderti Felicity senza interruzioni.</string>
-    <string name="grace_period_expired_message">Tutti gli avvii di grazia sono stati utilizzati. Ti preghiamo di acquistare l\'app per continuare ad ascoltare.</string>
-    <string name="purchase_now">Acquista ora</string>
-    <string name="purchase_later">Acquisterò più tardi</string>
-    <string name="grace_launches_used">%1$d di %2$d avvii di grazia consumati.</string>
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">Interfaccia del lettore semplice e piatta, adatta per la maggior parte degli utenti normali.</string>
     <string name="faded_ui_desc">Copertina dell\'album sfumata con un ambiente immersivo, l\'ideale in modalità scura.</string>
     <string name="sync_adjust_desc">La regolazione della sincronizzazione qui aggiornerà i timestamp nel file LRC stesso.</string>
@@ -388,7 +374,6 @@
     <string name="server_unknown_ip">ip-sconosciuto</string>
     <string name="stroke_around_miniplayer_summary">Aggiungi una linea scura attorno al bordo del mini lettore per migliorare la visibilità.</string>
     <string name="darker_miniplayer_shadow_summary">Sostituisci l\'ombra di elevazione del sistema con un bagliore più morbido, con il colore di accento, disegnato direttamente sulla tela.</string>
-    <string name="support_development_summary">Acquista la chiave di licenza dell\'app da Gumroad.</string>
     <!-- Equalizer Presets -->
     <string name="save_preset">Salva preset</string>
     <string name="preset_name_hint">Nome preset…</string>
@@ -408,7 +393,6 @@
     <string name="dividers_summary">Aggiungi linee di divisione negli elenchi.</string>
     <string name="like_icon">Icona Mi piace</string>
     <string name="like_icon_summary">Sostituisci l\'icona del cuore per i preferiti con un\'icona con il pollice in su nell\'app.</string>
-    <string name="trial_period">Periodo di prova</string>
     <string name="cache">Cache</string>
     <string name="clear_image_cache">Svuota la cache delle immagini</string>
     <string name="clear_image_cache_summary">Svuota tutte le cache delle immagini create dall\'app. La cache verrà ricreata, usa questa opzione solo se vedi copertine di album errate per i brani.</string>
@@ -464,9 +448,6 @@
     <string name="no_bookmarks">Ancora nessun segnalibro</string>
     <string name="bookmark_too_close">Esiste già un segnalibro nelle vicinanze</string>
     <string name="bookmark_at">Segnalibro a %1$s</string>
-    <string name="play_store_foss_purchase_info">La versione FOSS di questa app non supporta gli acquisti su Google Play. Per effettuare un acquisto, installa la versione disponibile sul Google Play Store.</string>
-    <string name="playstore_link">Link al Play Store</string>
-    <string name="playstore_link_summary">Apri la pagina del Play Store dell\'app.</string>
     <string name="disable_equalizer">Disabilita Equalizzatore</string>
     <string name="enable_equalizer">Abilita Equalizzatore</string>
     <string name="show_lyrics_summary">Mostra i testi a riga singola sullo schermo del giocatore.</string>

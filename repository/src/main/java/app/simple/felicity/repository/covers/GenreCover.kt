@@ -49,6 +49,6 @@ object GenreCover {
             }
         }
 
-        return BaseCoverLoader.loadEmptyAudioCover()
+        return BaseCoverLoader.loadEmptyAudioCover(context)
     }
 }

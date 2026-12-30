@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * theme.js — Felicity Web Player
+ * theme.js — Funkloch Web Player
  *
  * Two jobs:
  *   1. Fetch the current accent color and dark/light preference from the Android
@@ -12,7 +12,7 @@
  *      between dark and light without touching the phone.
  */
 
-const THEME_KEY = "felicity_theme";
+const THEME_KEY = "funkloch_theme";
 
 /**
  * Applies a theme string to the document root and persists it in localStorage.
@@ -21,7 +21,7 @@ const THEME_KEY = "felicity_theme";
  */
 function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
-    themeIcon.textContent = theme === "dark" ? "dark_mode" : "light_mode";
+    setIcon(themeIcon, theme === "dark" ? "dark_mode" : "light_mode");
     localStorage.setItem(THEME_KEY, theme);
     /* Waveform bars use CSS color variables, so redraw when the theme flips. */
     if (waveformBars.length > 0) {

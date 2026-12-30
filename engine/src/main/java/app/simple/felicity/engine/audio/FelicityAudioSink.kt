@@ -71,6 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 @OptIn(UnstableApi::class)
 class FelicityAudioSink(
+        private val floatProcessors: Array<AudioProcessor>,
         private val defaultSinkProvider: () -> DefaultAudioSink,
         private val context: Context,
         private val nativeDsp: NativeDspAudioProcessor,
@@ -150,22 +151,91 @@ class FelicityAudioSink(
     // Route implementations
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Wraps [DefaultAudioSink] so it fits the [InternalSink] contract.
-     * All calls forward straight through, letting the AudioProcessor chain
-     * handle DSP the normal ExoPlayer way.
-     */
+    private var lastInput: Format? = null
+    private var defaultSinkWasReset = false
+
+    /** Applies [FineVolume] to a native route, gliding over one buffer instead of stepping. */
+    private class GainRamp {
+        private var current = FineVolume.gain
+
+        fun apply(samples: FloatArray, count: Int, channels: Int) {
+            val target = FineVolume.gain
+            if (target == 1f && current == 1f) return
+            val step = (target - current) * channels / count
+            for (i in 0 until count) samples[i] *= current + step * (i / channels + 1)
+            current = target
+        }
+    }
+
+    /** Only this route uses the external float chain. Native routes already process in place. */
     private inner class DefaultSinkWrapper : InternalSink {
         override val isReady = true
-        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) = defaultSink.configure(inputFormat, specifiedBufferSize, outputChannels)
-        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int) = defaultSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        var mix: FloatPostMix? = null
+        private var lastTimeUs = 0L
+        private var volume = 1f
+        private var appliedVolume = Float.NaN // The shared sink may still hold an older value.
+
+        /** Runs on the thread that feeds the track, which also creates and releases it. */
+        private fun applyVolume() {
+            val wanted = volume * FineVolume.gain
+            if (wanted == appliedVolume) return
+            appliedVolume = wanted
+            defaultSink.setVolume(wanted)
+        }
+
+        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+            mix?.reset()
+            mix = null
+            if (floatProcessors.isEmpty() || !PcmUtils.isEncodingSupported(inputFormat.pcmEncoding)) {
+                defaultSink.configure(inputFormat, specifiedBufferSize, outputChannels)
+                return
+            }
+            val chain = FloatPostMix(floatProcessors)
+            val out = try {
+                chain.configure(AudioProcessor.AudioFormat(inputFormat.sampleRate, inputFormat.channelCount, inputFormat.pcmEncoding))
+            } catch (e: AudioProcessor.UnhandledAudioFormatException) {
+                throw AudioSink.ConfigurationException(e, inputFormat)
+            }
+            mix = chain
+            val format = inputFormat.buildUpon().setChannelCount(out.channelCount)
+                .setSampleRate(out.sampleRate).setPcmEncoding(out.encoding).build()
+            defaultSink.configure(format, specifiedBufferSize, outputChannels.takeIf { out.channelCount == inputFormat.channelCount })
+        }
+
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            lastTimeUs = presentationTimeUs
+            applyVolume()
+            val chain = mix ?: return defaultSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            return chain.write(buffer) { defaultSink.handleBuffer(it, presentationTimeUs, encodedAccessUnitCount) }
+        }
+
+        fun finish() {
+            if (mix?.finish { defaultSink.handleBuffer(it, lastTimeUs, 1) } != false) defaultSink.playToEndOfStream()
+        }
+
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long = defaultSink.getCurrentPositionUs(sourceEnded)
-        override fun hasPendingData(): Boolean = defaultSink.hasPendingData()
-        override fun play() = defaultSink.play()
+        override fun hasPendingData(): Boolean = mix?.hasPending == true || defaultSink.hasPendingData()
+        override fun play() {
+            defaultSinkWasReset = false
+            defaultSink.play()
+        }
         override fun pause() = defaultSink.pause()
-        override fun flush() = defaultSink.flush()
-        override fun release() = defaultSink.release()
-        override fun setVolume(volume: Float) = defaultSink.setVolume(volume)
+        override fun flush() {
+            mix?.flush()
+            defaultSink.flush()
+        }
+        override fun release() {
+            mix?.reset()
+            mix = null
+            if (defaultSinkDelegate.isInitialized()) {
+                defaultSink.reset()
+                defaultSinkWasReset = true
+            }
+        }
+        override fun setVolume(volume: Float) {
+            this.volume = volume
+            applyVolume()
+        }
         override fun muteImmediately() {
             // DefaultAudioSink already pauses its own AudioTrack synchronously from
             // ExoPlayer's normal pause() call, so there is no separate backlog to bypass here.
@@ -188,6 +258,7 @@ class FelicityAudioSink(
         private var startSystemTimeUs = 0L
         private var accumulatedPlayedUs = 0L
         private var isClockRunning = false
+        private val fineGain = GainRamp()
 
         /**
          * Set by [muteImmediately] the instant pause is requested from the app's main
@@ -248,6 +319,7 @@ class FelicityAudioSink(
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
+                fineGain.apply(floatScratchBuffer, sampleCount, channelCount)
                 val samplesWritten = stream.write(floatScratchBuffer, sampleCount)
 
                 // The native write blocks for a short window (tens of milliseconds) waiting
@@ -363,6 +435,7 @@ class FelicityAudioSink(
         private var startSystemTimeUs = 0L
         private var accumulatedPlayedUs = 0L
         private var isClockRunning = false
+        private val fineGain = GainRamp()
 
         /** See [AaudioNativeSink.immediateMuteRequested] — identical reasoning applies here. */
         @Volatile
@@ -407,6 +480,7 @@ class FelicityAudioSink(
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
+                fineGain.apply(floatScratchBuffer, sampleCount, channelCount)
                 val samplesWritten = stream.write(floatScratchBuffer, sampleCount)
 
                 // The native write blocks for a short window waiting for hardware buffer
@@ -661,7 +735,7 @@ class FelicityAudioSink(
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
 
-                val gain = driver.softwareVolumeGain
+                val gain = driver.softwareVolumeGain * FineVolume.gain
                 if (gain < 1.0f) {
                     for (i in 0 until sampleCount) {
                         floatScratchBuffer[i] *= gain
@@ -991,6 +1065,7 @@ class FelicityAudioSink(
         activeSink.release()
         activeSink = createSink(SinkType.USB, currentSampleRate, currentChannelCount)
         activeSinkType = SinkType.USB
+        lastInput?.let { configureRoute(it, 0, null) }
         isAAudioStreamActive = false
         isOboeStreamActive = false
     }
@@ -1005,6 +1080,7 @@ class FelicityAudioSink(
             val targetType = targetSinkType()
             activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
             activeSinkType = targetType
+            lastInput?.let { configureRoute(it, 0, null) }
             if (!isPaused) activeSink.play()
         } else {
             activeSink = DefaultSinkWrapper()
@@ -1022,6 +1098,7 @@ class FelicityAudioSink(
      */
     @Throws(AudioSink.ConfigurationException::class)
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        lastInput = inputFormat
         val enc = inputFormat.pcmEncoding.takeIf { it != Format.NO_VALUE } ?: currentEncoding
         currentEncoding = enc
 
@@ -1033,12 +1110,6 @@ class FelicityAudioSink(
         currentSampleRate = sr
         currentChannelCount = ch
 
-        // Re-configure the DSP before any audio reaches handleBuffer so the
-        // filter coefficients are correct from the very first frame.
-        val audioFormat = AudioProcessor.AudioFormat(sr, ch, currentEncoding)
-        nativeDsp.configure(audioFormat)
-        nativeDsp.flush()
-
         val targetType = targetSinkType()
         // configure() re-evaluates the route itself, so a pending USB switch is subsumed here.
         usbAttachPending.set(false)
@@ -1046,13 +1117,30 @@ class FelicityAudioSink(
         val typeChanged = targetType != activeSinkType
         val streamBroken = !activeSink.isReady
 
-        if (typeChanged || formatChanged || streamBroken) {
+        // DefaultAudioSink changes format by itself, gapless and without losing its play state.
+        val sameTrackRoute = targetType == SinkType.DEFAULT && activeSink is DefaultSinkWrapper
+        if (!sameTrackRoute && (typeChanged || formatChanged || streamBroken)) {
             activeSink.release()
             activeSink = createSink(targetType, sr, ch)
             activeSinkType = targetType
         }
 
-        activeSink.configure(inputFormat, specifiedBufferSize, outputChannels)
+        configureRoute(inputFormat, specifiedBufferSize, outputChannels)
+    }
+
+    private fun configureRoute(inputFormat: Format, size: Int, channels: IntArray?) {
+        val route = activeSink
+        if (route is DefaultSinkWrapper) {
+            activeSinkType = SinkType.DEFAULT
+            route.configure(inputFormat, size, channels)
+            // A reset made it forget that it plays, and nobody repeats play() after a reroute.
+            if (defaultSinkWasReset && !isPaused) route.play()
+            return
+        } else {
+            nativeDsp.configure(AudioProcessor.AudioFormat(currentSampleRate, currentChannelCount, currentEncoding))
+            nativeDsp.flush()
+        }
+        activeSink.configure(inputFormat, size, channels)
     }
 
     @Throws(AudioSink.InitializationException::class, AudioSink.WriteException::class)
@@ -1107,8 +1195,9 @@ class FelicityAudioSink(
      */
     @Throws(AudioSink.WriteException::class)
     override fun playToEndOfStream() {
-        if (activeSinkType == SinkType.DEFAULT) {
-            defaultSink.playToEndOfStream()
+        val route = activeSink
+        if (route is DefaultSinkWrapper) {
+            route.finish()
         } else {
             nativeSourceEnded = true
             // Give the hardware enough time to drain its buffer before signaling done.
@@ -1129,7 +1218,8 @@ class FelicityAudioSink(
      * [playToEndOfStream] is called, once the hardware latency window elapses.
      */
     override fun isEnded(): Boolean {
-        if (activeSinkType == SinkType.DEFAULT) return defaultSink.isEnded
+        val route = activeSink
+        if (route is DefaultSinkWrapper) return route.mix?.ended != false && defaultSink.isEnded
         return nativeSourceEnded && System.currentTimeMillis() >= nativeEndDeadlineMs
     }
 
@@ -1377,6 +1467,7 @@ class FelicityAudioSink(
         val targetType = if (sink == AudioPreferences.SINK_AAUDIO) SinkType.AAUDIO else SinkType.OBOE
         activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
         activeSinkType = targetType
+        lastInput?.let { configureRoute(it, 0, null) }
         if (!isPaused) activeSink.play()
     }
 

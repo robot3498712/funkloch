@@ -1,5 +1,6 @@
 package app.simple.felicity.viewmodels.player
 
+import app.simple.felicity.engine.subsonic.SubsonicDataSource
 import android.app.Application
 import android.util.Log
 import androidx.core.net.toUri
@@ -103,6 +104,7 @@ class WaveformViewModel @Inject constructor(
                 }
 
                 if (isBurst) return@runCatching
+                if (!SubsonicDataSource.complete(getApplication(), audio)) return@runCatching
 
                 // Nothing in the DB yet — decode the file and save the result.
                 // Still stale after acquiring the lock? Don't spend native work on an

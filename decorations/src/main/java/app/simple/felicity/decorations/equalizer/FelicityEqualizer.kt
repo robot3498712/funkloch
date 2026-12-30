@@ -1515,7 +1515,12 @@ class FelicityEqualizer @JvmOverloads constructor(
         return false
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private val controlTouch = app.simple.felicity.decorations.ControlTouch(this)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+            controlTouch.dispatch(event, false, ::handleControlTouch)
+
+    private fun handleControlTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!isTouchWithinContentBounds(event.x)) return false
@@ -1525,10 +1530,11 @@ class FelicityEqualizer @JvmOverloads constructor(
                 handleMove(event)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) isScrollGesture = false
                 handleUp(event)
             }
         }
-        performClick()
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
         return true
     }
 

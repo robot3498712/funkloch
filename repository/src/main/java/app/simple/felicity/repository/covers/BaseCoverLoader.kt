@@ -1,5 +1,8 @@
 package app.simple.felicity.repository.covers
 
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.subsonic.PodcastStore
+import app.simple.felicity.repository.subsonic.SubsonicStore
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,7 +11,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import android.util.LruCache
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
+import app.simple.felicity.repository.R
 import app.simple.felicity.preferences.SAFPreferences
 import app.simple.felicity.repository.covers.BaseCoverLoader.loadEmbeddedArtwork
 import app.simple.felicity.repository.covers.BaseCoverLoader.loadExternalArtwork
@@ -25,7 +30,6 @@ import java.io.File
  */
 internal object BaseCoverLoader {
     private const val TAG = "BaseCoverLoader"
-    private const val ALBUM_ART_PATH = "/no_album_art.png"
 
     /** Lower/upper bounds for the artwork cache budget, in bytes. */
     private const val MIN_CACHE_BYTES = 32L * 1024 * 1024
@@ -386,7 +390,16 @@ internal object BaseCoverLoader {
      * @param audioUri The URI or file path of the audio file.
      * @return Bitmap of the embedded artwork, or null if neither extractor found one.
      */
-    fun loadEmbeddedArtwork(context: Context, audioUri: Uri): Bitmap? {
+    fun loadEmbeddedArtwork(context: Context, audioUri: Uri, albumId: Long? = null): Bitmap? {
+        SongUri.parse(audioUri.toString(), context.packageName)?.let { ref ->
+            SubsonicStore.localCover(context, ref, albumId)?.let { file ->
+                runCatching { decodeSampled { file.inputStream() } }.getOrNull()?.let { return it }
+            }
+            if (ref.cover.isBlank()) return null
+            return runCatching {
+                PodcastStore.artwork(context, ref).use { decodeSampled(it.readBytes()) }
+            }.getOrNull()
+        }
         return loadEmbeddedArtworkViaTagLib(context, audioUri)
             ?: loadEmbeddedArtworkViaMMR(context, audioUri)
     }
@@ -485,8 +498,7 @@ internal object BaseCoverLoader {
      * Returns the built-in placeholder artwork when no cover art can be found anywhere.
      * It's not glamorous, but it's better than a crash or a blank space.
      */
-    fun loadEmptyAudioCover(): Bitmap {
-        val stream = BaseCoverLoader::class.java.getResourceAsStream(ALBUM_ART_PATH)
-        return BitmapFactory.decodeStream(stream)
+    fun loadEmptyAudioCover(context: Context): Bitmap {
+        return requireNotNull(context.getDrawable(R.drawable.funkloch_cover)).toBitmap(512, 512)
     }
 }

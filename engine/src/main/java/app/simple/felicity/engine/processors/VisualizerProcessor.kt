@@ -56,6 +56,7 @@ class VisualizerProcessor : BaseAudioProcessor() {
         fun onSpectrumDataCaptured(bands: FloatArray)
     }
 
+    @Volatile
     private var listener: VisualizerListener? = null
 
     // Band & FFT configuration
@@ -334,7 +335,8 @@ class VisualizerProcessor : BaseAudioProcessor() {
      * fragment's [androidx.fragment.app.Fragment.onDestroyView] to prevent the audio
      * thread from holding a stale view reference.
      */
-    fun clearDirectOutput() {
+    fun clearDirectOutput(owner: View? = null) {
+        if (owner != null && directOutput?.view?.get() !== owner) return
         directOutput = null
         clearPendingFrames()
     }
@@ -427,12 +429,13 @@ class VisualizerProcessor : BaseAudioProcessor() {
         }
     }
 
+    private fun hasConsumer() = directOutput != null || listener != null || pcmWindowCallback != null
+
     override fun queueInput(inputBuffer: ByteBuffer) {
-        checkPendingFftSize()
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        if (isBypassedForDirectOutput) {
+        if (isBypassedForDirectOutput || !hasConsumer()) {
             /**
              * The FFT is being fed by [feedFloat] on this frame, so we just pass the
              * bytes straight through without touching the sample accumulator.
@@ -445,31 +448,20 @@ class VisualizerProcessor : BaseAudioProcessor() {
             return
         }
 
+        checkPendingFftSize()
         val outputBuffer = replaceOutputBuffer(remaining)
         inputBuffer.mark()
 
         val encoding = inputAudioFormat.encoding
-        val frameSize = if (encoding == C.ENCODING_PCM_16BIT) 4 else 8
+        val channels = inputAudioFormat.channelCount
+        val frameSize = channels * if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
 
         while (inputBuffer.remaining() >= frameSize) {
-            val leftSample: Float
-            val rightSample: Float
-
-            if (encoding == C.ENCODING_PCM_16BIT) {
-                leftSample = inputBuffer.short.toFloat() / 32768f
-                rightSample = inputBuffer.short.toFloat() / 32768f
-            } else {
-                leftSample = inputBuffer.float
-                rightSample = inputBuffer.float
+            var sum = 0f
+            repeat(channels) {
+                sum += if (encoding == C.ENCODING_PCM_16BIT) inputBuffer.short / 32768f else inputBuffer.float
             }
-
-            /**
-             * Mono downmix of the current stereo frame. This value is either fed directly
-             * into [sampleBuffer] (when no latency compensation is active) or written into
-             * the pre-delay ring buffer and read back [outputLatencySamples] frames later,
-             * aligning the FFT frame with the audio the listener is actually hearing.
-             */
-            val mono = (leftSample + rightSample) / 2f
+            val mono = sum / channels
             val delaySamples = outputLatencySamples
 
             /**
@@ -518,6 +510,7 @@ class VisualizerProcessor : BaseAudioProcessor() {
      * @param channelCount Number of audio channels per frame (1 = mono, 2 = stereo, etc.).
      */
     fun feedFloat(samples: FloatArray, sampleCount: Int, channelCount: Int) {
+        if (!hasConsumer()) return
         checkPendingFftSize()
 
         if (nativeHandle == 0L || sampleCount == 0 || channelCount == 0) return

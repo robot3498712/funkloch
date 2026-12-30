@@ -148,7 +148,7 @@
     <string name="setup">设置</string>
     <string name="shadow_effect_summary">切换应用中某些图标和专辑封面的阴影效果。</string>
     <string name="rounded_corners">圆角</string>
-    <string name="desc_data_collect">Felicity 不会收集任何数据。</string>
+    <string name="desc_data_collect">Funkloch 不会收集任何数据。</string>
     <string name="desc_setup">在继续之前，建议执行必要的操作以确保应用的所有功能正常运行。</string>
     <string name="required">必须</string>
     <string name="granted">已授权</string>
@@ -156,9 +156,9 @@
     <string name="post_notifications">发送通知</string>
     <string name="desc_post_notifications">显示媒体播放器和其他必要通知所必需。</string>
     <string name="storage_folder_access">存储文件夹访问权限</string>
-    <string name="desc_storage_folder_access">点击以选择您希望 Felicity 扫描的音乐文件夹。您稍后可以在媒体库设置中添加更多文件夹。不需要宽泛的存储权限，只需要您选择的文件夹即可。</string>
+    <string name="desc_storage_folder_access">点击以选择您希望 Funkloch 扫描的音乐文件夹。您稍后可以在媒体库设置中添加更多文件夹。不需要宽泛的存储权限，只需要您选择的文件夹即可。</string>
     <string name="read_media_audio">读取媒体音频</string>
-    <string name="desc_read_media_audio">允许 Felicity 从媒体存储 (MediaStore) 中读取音频文件。</string>
+    <string name="desc_read_media_audio">允许 Funkloch 从媒体存储 (MediaStore) 中读取音频文件。</string>
     <string name="no_folders_granted">暂未添加文件夹。请点击上方选择音乐文件夹。</string>
     <string name="start_app_now">立即开始使用</string>
     <string name="audio">音频</string>
@@ -173,7 +173,7 @@
     <string name="delete_audio_summary">%1$s 将从存储中永久删除。</string>
     <string name="gapless_playback">无缝播放</string>
     <string name="gapless_playback_summary">无缝播放音频文件。</string>
-    <string name="high_resolution_output_summary">"启用高解析度 (32位浮点) 模式以代替标准的16位模式。需要受支持的设备，否则质量可能会下降而不是提高。"</string>
+    <string name="high_resolution_output_summary">Hi-Res 仅对超过 16 位的音源（如 24 位 FLAC）有益，对 MP3 和 Opus 无效。</string>
     <string name="audio_information">音频信息</string>
     <string name="playback_info">播放信息</string>
     <string name="played">已播放</string>
@@ -263,14 +263,18 @@
     <string name="pitch">音调</string>
     <string name="playback_speed">速度</string>
     <string name="replay_gain">回放增益</string>
-    <string name="auto_replay_gain">自动回放增益</string>
-    <string name="auto_replay_gain_summary">播放新歌曲时，自动应用每首音轨 ReplayGain 标签中嵌入的增益值。均衡器中的回放增益旋钮仍在此基础上生效。</string>
+    <string name="auto_replay_gain">均衡音量</string>
+    <string name="estimated_gain">%1$s (估算值)</string>
+    <string name="auto_replay_gain_summary">以大致相同的响度播放歌曲。没有响度信息的歌曲会在后台由本机测量。</string>
+    <string name="loudness_progress">已测量 %1$d/%2$d 首歌曲。</string>
+    <string name="measured_gain">%1$s（实测）</string>
+    <string name="live_gain">%1$s（实时）</string>
     <string name="replay_gain_mode">回放增益模式</string>
-    <string name="replay_gain_mode_summary">选择使用单轨增益标签还是整张专辑的增益标签。</string>
+    <string name="replay_gain_mode_summary">单曲 – 让各首歌曲的响度大致相同，适合外出时使用。 专辑 – 保留同一专辑内各曲目的响度差异。</string>
     <string name="replay_gain_track">音轨</string>
-    <string name="replay_gain_track_summary">使用每首音轨 ReplayGain 标签中嵌入的增益值。</string>
+    <string name="replay_gain_track_summary">让各首歌曲的响度大致相同，适合外出时使用。</string>
     <string name="replay_gain_album">专辑</string>
-    <string name="replay_gain_album_summary">使用每首音轨专辑级 ReplayGain 标签中嵌入的增益值。</string>
+    <string name="replay_gain_album_summary">保留同一专辑内各曲目的响度差异。</string>
     <string name="reverb">混响</string>
     <string name="reverb_mix">混合</string>
     <string name="reverb_fade">衰减</string>
@@ -349,24 +353,6 @@
     <string name="about">关于</string>
     <string name="about_desc">通用信息和版本详细信息。</string>
     <string name="version">版本</string>
-    <string name="socials">社交媒体</string>
-    <string name="telegram_channel_summary">加入应用的 Telegram 频道以获取所有与应用相关的更新。</string>
-    <string name="enter_license_key">输入许可证密钥</string>
-    <string name="enter_license_key_summary">在此输入从 Gumroad 购买的许可证密钥。</string>
-    <string name="purchase">购买</string>
-    <string name="purchase_desc">购买并激活应用的完整版本。</string>
-    <string name="verify">验证</string>
-    <string name="verifying_license">正在验证许可证</string>
-    <string name="trial">试用</string>
-    <string name="trial_period_summary">试用期还剩 %1$d 天。</string>
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">试用期已结束</string>
-    <string name="trial_expired_message">您的免费试用期已结束。购买完整版本即可继续不受限制地使用 Felicity。</string>
-    <string name="grace_period_expired_message">所有宽限启动次数已用完。请购买应用以继续收听。</string>
-    <string name="purchase_now">立即购买</string>
-    <string name="purchase_later">稍后购买</string>
-    <string name="grace_launches_used">已消耗 %1$d / %2$d 次宽限启动。</string>
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">简单且扁平的播放器用户界面，适合大多数普通用户。</string>
     <string name="faded_ui_desc">褪色的专辑封面，具有沉浸式氛围，最适合在深色模式下使用。</string>
     <string name="sync_adjust_desc">在此处调整同步将会更新歌词文件本身的对应时间戳。</string>
@@ -388,7 +374,6 @@
     <string name="server_unknown_ip">未知 IP</string>
     <string name="stroke_around_miniplayer_summary">在迷你播放器边界周围添加一条深色线条以提高可见度。</string>
     <string name="darker_miniplayer_shadow_summary">将系统的高度阴影替换为直接绘制在画布上的、更柔和且带有强调色的发光效果。</string>
-    <string name="support_development_summary">从 Gumroad 购买应用的许可证密钥。</string>
     <!-- Equalizer Presets -->
     <string name="save_preset">保存预设</string>
     <string name="preset_name_hint">预设名称…</string>
@@ -408,7 +393,6 @@
     <string name="dividers_summary">在列表中添加分隔线。</string>
     <string name="like_icon">喜欢图标</string>
     <string name="like_icon_summary">将应用中收藏的心形图标替换为大拇指点赞图标。</string>
-    <string name="trial_period">试用期</string>
     <string name="cache">缓存</string>
     <string name="clear_image_cache">清除图片缓存</string>
     <string name="clear_image_cache_summary">清除应用创建的所有图片缓存。缓存会被重新创建，仅在您看到歌曲专辑封面错误时使用此选项。</string>
@@ -464,9 +448,6 @@
     <string name="no_bookmarks">暂无书签</string>
     <string name="bookmark_too_close">附近已存在书签</string>
     <string name="bookmark_at">%1$s 处的书签</string>
-    <string name="play_store_foss_purchase_info">此应用的开源 (FOSS) 版本不支持 Google Play 购买。如需购买，请安装在 Google Play 商店中提供的版本。</string>
-    <string name="playstore_link">Play 商店链接</string>
-    <string name="playstore_link_summary">打开应用的 Play 商店页面。</string>
     <string name="disable_equalizer">禁用均衡器</string>
     <string name="enable_equalizer">启用均衡器</string>
     <string name="show_lyrics_summary">在播放器屏幕上显示单行歌词。</string>

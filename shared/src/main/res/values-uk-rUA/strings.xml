@@ -148,7 +148,7 @@
     <string name="setup">Налаштування</string>
     <string name="shadow_effect_summary">Перемикання ефектів тіні для деяких значків і обкладинок альбомів у застосунку.</string>
     <string name="rounded_corners">Заокруглити кути</string>
-    <string name="desc_data_collect">Felicity не збирає жодних даних.</string>
+    <string name="desc_data_collect">Funkloch не збирає жодних даних.</string>
     <string name="desc_setup">Перш ніж продовжити, рекомендується виконати необхідні дії, щоб переконатися в працездатності всіх функцій застосунку.</string>
     <string name="required">Потрібно</string>
     <string name="granted">Надано</string>
@@ -158,7 +158,7 @@
     <string name="storage_folder_access">Доступ до папок сховища</string>
     <string name="desc_storage_folder_access">Натисніть, щоб вибрати папку (або папки) з музикою для сканування. Ви зможете додати інші папки пізніше в налаштуваннях медіатеки. Повний доступ до сховища не потрібен — лише до вибраних вами папок.</string>
     <string name="read_media_audio">Читання аудіофайлів</string>
-    <string name="desc_read_media_audio">Дозволяє Felicity зчитувати аудіофайли з MediaStore.</string>
+    <string name="desc_read_media_audio">Дозволяє Funkloch зчитувати аудіофайли з MediaStore.</string>
     <string name="no_folders_granted">Папки ще не додано. Натисніть вище, щоб вибрати музичну папку.</string>
     <string name="start_app_now">Почати використання</string>
     <string name="audio">Аудіо</string>
@@ -173,7 +173,7 @@
     <string name="delete_audio_summary">%1$s буде безповоротно видалено зі сховища.</string>
     <string name="gapless_playback">Відтворення без пауз</string>
     <string name="gapless_playback_summary">Відтворювати аудіофайли без пауз між треками.</string>
-    <string name="high_resolution_output_summary">"Увімкнути режим Hi-Res (32-біт Float) замість стандартного 16-бітного режиму. Потрібна підтримка з боку пристрою, інакше якість звуку може знизитися."</string>
+    <string name="high_resolution_output_summary">Hi-Res корисний лише для джерел понад 16 біт, як-от FLAC 24 біт. Для MP3 й Opus переваг немає.</string>
     <string name="audio_information">Відомості про аудіо</string>
     <string name="playback_info">Інформація про відтворення</string>
     <string name="played">Прослухано</string>
@@ -263,14 +263,18 @@
     <string name="pitch">Тональність</string>
     <string name="playback_speed">Швидкість</string>
     <string name="replay_gain">Replay Gain</string>
-    <string name="auto_replay_gain">Авто Replay Gain</string>
-    <string name="auto_replay_gain_summary">Автоматично застосовує значення гучності з тегів ReplayGain кожного треку на початку відтворення. Регулятор Replay Gain в еквалайзері, як і раніше, працює поверх цього.</string>
+    <string name="auto_replay_gain">Вирівнювати гучність</string>
+    <string name="estimated_gain">%1$s (приблизно)</string>
+    <string name="auto_replay_gain_summary">Відтворює пісні приблизно з однаковою гучністю. Пісні без даних про гучність вимірюються на цьому телефоні у фоні.</string>
+    <string name="loudness_progress">Виміряно пісень: %1$d із %2$d.</string>
+    <string name="measured_gain">%1$s (виміряно)</string>
+    <string name="live_gain">%1$s (наживо)</string>
     <string name="replay_gain_mode">Режим Replay Gain</string>
-    <string name="replay_gain_mode_summary">Вибір між використанням тега гучності для окремого треку або для альбому цілком.</string>
+    <string name="replay_gain_mode_summary">Трек – Вирівнює гучність треків. Зручно в дорозі. Альбом – Зберігає різницю в гучності треків альбому.</string>
     <string name="replay_gain_track">Трек</string>
-    <string name="replay_gain_track_summary">Використовує значення гучності з тегів ReplayGain окремого треку.</string>
+    <string name="replay_gain_track_summary">Вирівнює гучність треків. Зручно в дорозі.</string>
     <string name="replay_gain_album">Альбом</string>
-    <string name="replay_gain_album_summary">Використовує значення гучності з тегів ReplayGain альбому для кожного треку.</string>
+    <string name="replay_gain_album_summary">Зберігає різницю в гучності треків альбому.</string>
     <string name="reverb">Реверберація</string>
     <string name="reverb_mix">Мікс</string>
     <string name="reverb_fade">Загасання</string>
@@ -349,24 +353,6 @@
     <string name="about">Про застосунок</string>
     <string name="about_desc">Загальна інформація та відомості про версію.</string>
     <string name="version">Версія</string>
-    <string name="socials">Соціальні мережі</string>
-    <string name="telegram_channel_summary">Приєднуйтесь до Telegram-каналу застосунку, щоб бути в курсі всіх оновлень.</string>
-    <string name="enter_license_key">Введіть ліцензійний ключ</string>
-    <string name="enter_license_key_summary">Введіть ліцензійний ключ, придбаний на Gumroad.</string>
-    <string name="purchase">Придбати</string>
-    <string name="purchase_desc">Придбайте та активуйте повну версію застосунку.</string>
-    <string name="verify">Перевірити</string>
-    <string name="verifying_license">Перевірка ліцензії</string>
-    <string name="trial">Пробний період</string>
-    <string name="trial_period_summary">Залишилося %1$d дн. пробного періоду.</string>
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">Пробний період закінчився</string>
-    <string name="trial_expired_message">Ваш безкоштовний пробний період закінчився. Придбайте повну версію, щоб продовжити користуватися Felicity без обмежень.</string>
-    <string name="grace_period_expired_message">Усі додаткові запуски використано. Будь ласка, придбайте застосунок, щоб продовжити прослуховування.</string>
-    <string name="purchase_now">Придбати зараз</string>
-    <string name="purchase_later">Куплю пізніше</string>
-    <string name="grace_launches_used">Використано %1$d із %2$d пробних запусків.</string>
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">Простий і плаский інтерфейс плеєра, який підійде більшості користувачів.</string>
     <string name="faded_ui_desc">Розмита обкладинка альбому із зануренням в атмосферу. Найкраще виглядає в темних темах.</string>
     <string name="sync_adjust_desc">Зміна синхронізації тут оновить часові мітки безпосередньо у файлі LRC.</string>
@@ -388,7 +374,6 @@
     <string name="server_unknown_ip">невідомий-ip</string>
     <string name="stroke_around_miniplayer_summary">Додати темну лінію навколо межі міні-плеєра для кращої видимості.</string>
     <string name="darker_miniplayer_shadow_summary">Замінити системну тінь піднесення м\'яким кольоровим світінням, намальованим прямо на полотні.</string>
-    <string name="support_development_summary">Придбати ліцензійний ключ застосунку на Gumroad.</string>
     <!-- Equalizer Presets -->
     <string name="save_preset">Зберегти пресет</string>
     <string name="preset_name_hint">Назва пресета…</string>
@@ -408,7 +393,6 @@
     <string name="dividers_summary">Додати лінії-розділювачі у списках.</string>
     <string name="like_icon">Значок лайка</string>
     <string name="like_icon_summary">Замінити значок серця для улюбленого на значок великого пальця в застосунку.</string>
-    <string name="trial_period">Пробний період</string>
     <string name="cache">Кеш</string>
     <string name="clear_image_cache">Очистити кеш зображень</string>
     <string name="clear_image_cache_summary">Очистити весь кеш зображень, створений застосунком. Кеш буде відтворено. Використовуйте цю опцію, лише якщо бачите неправильні обкладинки для пісень.</string>
@@ -462,9 +446,6 @@
     <string name="no_bookmarks">Закладок поки немає</string>
     <string name="bookmark_too_close">Поруч вже є закладка</string>
     <string name="bookmark_at">Закладка на %1$s</string>
-    <string name="play_store_foss_purchase_info">Версія FOSS цього застосунку не підтримує покупки через Google Play. Щоб здійснити покупку, встановіть версію з Google Play Store.</string>
-    <string name="playstore_link">Посилання на Play Store</string>
-    <string name="playstore_link_summary">Відкрити сторінку застосунку в Play Store.</string>
     <string name="disable_equalizer">Вимкнути еквалайзер</string>
     <string name="enable_equalizer">Увімкнути еквалайзер</string>
     <string name="show_lyrics_summary">Показувати текст пісні в один рядок на екрані плеєра.</string>

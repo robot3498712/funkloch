@@ -1,5 +1,7 @@
 package app.simple.felicity.ui.home
 
+import app.simple.felicity.preferences.UserInterfacePreferences
+import app.simple.felicity.ui.panels.Subsonic
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle
@@ -111,7 +113,10 @@ class ArtFlowHome : MediaFragment() {
                             container = requireActivity().findViewById(R.id.app_container),
                             anchorView = anchorView,
                             backProgression = false,
-                            menuItems = listOf(
+                            menuItems = listOfNotNull(
+                                    if (UserInterfacePreferences.isPanelVisible(
+                                                UserInterfacePreferences.PANEL_VISIBLE_SUBSONIC))
+                                        PopupMenuItem(title = R.string.subsonic, icon = R.drawable.ic_cloud) else null,
                                     PopupMenuItem(title = R.string.album_artists, icon = R.drawable.ic_artist),
                                     PopupMenuItem(title = R.string.composers, icon = R.drawable.ic_composer),
                                     PopupMenuItem(title = R.string.genres, icon = R.drawable.ic_piano),
@@ -141,6 +146,7 @@ class ArtFlowHome : MediaFragment() {
                                     R.string.playlists -> openFragment(Playlists.newInstance(), Playlists.TAG)
                                     R.string.recently_added -> openFragment(RecentlyAdded.newInstance(), RecentlyAdded.TAG)
                                     R.string.recently_played -> openFragment(RecentlyPlayed.newInstance(), RecentlyPlayed.TAG)
+                                    R.string.subsonic -> openFragment(Subsonic(), "Subsonic")
                                     R.string.most_played -> openFragment(MostPlayed.newInstance(), MostPlayed.TAG)
                                     R.string.always_skipped -> openFragment(AlwaysSkipped.newInstance(), AlwaysSkipped.TAG)
                                     R.string.most_skipped -> openFragment(MostSkipped.newInstance(), MostSkipped.TAG)
@@ -221,6 +227,7 @@ class ArtFlowHome : MediaFragment() {
                                 when (title) {
                                     R.string.favorites -> openFragment(Favorites.newInstance(), Favorites.TAG)
                                     R.string.recently_played -> openFragment(RecentlyPlayed.newInstance(), RecentlyPlayed.TAG)
+                                    R.string.subsonic -> openFragment(Subsonic(), "Subsonic")
                                     R.string.most_played -> openFragment(MostPlayed.newInstance(), MostPlayed.TAG)
                                     R.string.recently_added -> openFragment(RecentlyAdded.newInstance(), RecentlyAdded.TAG)
                                     else -> Log.w(TAG, "Unknown panel item clicked with title: $title")

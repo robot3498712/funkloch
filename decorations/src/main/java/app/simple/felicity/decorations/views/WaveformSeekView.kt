@@ -253,11 +253,16 @@ class WaveformSeekView @JvmOverloads constructor(
         return true
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private val controlTouch = app.simple.felicity.decorations.ControlTouch(this)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+            controlTouch.dispatch(event, true, ::handleControlTouch)
+
+    private fun handleControlTouch(event: MotionEvent): Boolean {
         val w = width.toFloat()
         if (w <= 0f) return false
 
-        when (event.action) {
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 isDragging = true
                 dragFraction = (event.x / w).coerceIn(0f, 1f)
@@ -266,13 +271,19 @@ class WaveformSeekView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 dragFraction = (event.x / w).coerceIn(0f, 1f)
                 seekListener?.onSeekChanged(this, dragFraction)
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragFraction = (event.x / w).coerceIn(0f, 1f)
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    isDragging = false
+                    invalidate()
+                    return true
+                }
                 progressFraction = dragFraction
                 seekListener?.onSeekStop(this, dragFraction)
                 isDragging = false

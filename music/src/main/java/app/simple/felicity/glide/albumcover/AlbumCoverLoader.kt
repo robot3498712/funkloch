@@ -1,5 +1,6 @@
 package app.simple.felicity.glide.albumcover
 
+import app.simple.felicity.repository.subsonic.SongUri
 import android.content.Context
 import android.graphics.Bitmap
 import app.simple.felicity.repository.models.Album
@@ -18,7 +19,8 @@ import com.bumptech.glide.signature.ObjectKey
  */
 class AlbumCoverLoader(private val context: Context) : ModelLoader<Album, Bitmap> {
     override fun buildLoadData(album: Album, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap> {
-        return ModelLoader.LoadData(ObjectKey(album), AlbumCoverFetcher(context, album))
+        return ModelLoader.LoadData(ObjectKey(SongUri.parse(album.songPaths.firstOrNull(), context.packageName)
+                ?.let { it.server + "/cover/" + it.cover } ?: album), AlbumCoverFetcher(context, album))
     }
 
     fun getResourceFetcher(model: Album): DataFetcher<Bitmap> {

@@ -49,7 +49,12 @@ object DescriptorCoverUtils {
             .dontTransform() // This way we can apply our own transformations and skip the module specific ones
             .transform(*transformations.toTypedArray())
             .load(DescriptorCoverModel(this.context, uri ?: Uri.EMPTY))
-            .error(R.drawable.ic_felicity)
+            .error(Glide.with(this)
+                    .asBitmap()
+                    .dontTransform()
+                    .transform(*transformations.toTypedArray())
+                    .load(R.drawable.funkloch_cover)
+                    .error(R.drawable.funkloch_cover))
 
         if (skipCache) {
             glideRequest = glideRequest

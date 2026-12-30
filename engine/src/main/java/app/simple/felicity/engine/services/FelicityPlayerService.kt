@@ -1,5 +1,8 @@
 package app.simple.felicity.engine.services
 
+import java.io.IOException
+import android.widget.Toast
+import androidx.media3.common.ParserException
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -56,6 +59,7 @@ import app.simple.felicity.engine.managers.CrossfadePlayerManager
 import app.simple.felicity.engine.managers.DecoderFallbackState
 import app.simple.felicity.engine.managers.EqualizerManager
 import app.simple.felicity.engine.managers.MediaPlaybackManager
+import app.simple.felicity.engine.managers.subsonicArtwork
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
@@ -90,9 +94,18 @@ import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import app.simple.felicity.repository.subsonic.PodcastProgress
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.scrobbling.Scrobble
+import app.simple.felicity.repository.scrobbling.Scrobbler
+import app.simple.felicity.repository.scrobbling.scrobbleThreshold
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
@@ -100,7 +113,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.EOFException
-import java.util.concurrent.ConcurrentHashMap
+import app.simple.felicity.engine.audio.FineVolume
+import app.simple.felicity.engine.audio.GainSource
+import app.simple.felicity.engine.audio.ItemGain
+import app.simple.felicity.engine.audio.Live
+import app.simple.felicity.engine.audio.Loudness
+import app.simple.felicity.engine.audio.LoudnessMeter
+import app.simple.felicity.engine.audio.LoudnessScanner
+import app.simple.felicity.engine.audio.LoudnessStore
+import app.simple.felicity.engine.audio.ReplayGain
+import app.simple.felicity.engine.managers.replayGainExtras
 import javax.inject.Inject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -177,14 +199,66 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private var sessionPendingReplay = false
     private var historyRowIdDeferred: kotlinx.coroutines.Deferred<Long>? = null
     private var isRebuildingPlayer = false
+    private var segmentPlaying = false
+    private var sessionTrack: Scrobble? = null
+    private var scrobbleCheck: Job? = null
+
+    private fun resumeSegment() {
+        if (segmentPlaying || sessionMediaId == null || isRebuildingPlayer) return
+        segmentPlaying = true
+        sessionSegmentStartElapsedMs = android.os.SystemClock.elapsedRealtime()
+        if (!sessionHeard) {
+            sessionHeard = true
+            sessionStartEpochMs = System.currentTimeMillis()
+            sessionTrack = sessionTrack?.withKnownDuration(player.duration)
+            sessionTrack?.let { Scrobbler.listen(it) }
+        }
+        scheduleScrobble()
+    }
+
+    private fun scheduleScrobble() {
+        val track = sessionTrack ?: return
+        val threshold = scrobbleThreshold(track.durationMs) ?: return
+        val remaining = threshold - sessionListenedMs
+        if (remaining <= 0) {
+            sessionTrack = null
+            Scrobbler.listen(track, sessionStartEpochMs)
+        } else if (segmentPlaying && scrobbleCheck == null) {
+            scrobbleCheck = serviceScope.launch(Dispatchers.Main) {
+                delay(remaining)
+                scrobbleCheck = null
+                flushSessionDurationAndCheckThreshold(false)
+            }
+        }
+    }
+
+    private fun stopSegment() {
+        segmentPlaying = false
+        scrobbleCheck?.cancel()
+        scrobbleCheck = null
+    }
+
+    private inline fun rebuilding(block: () -> Unit) {
+        flushSessionDurationAndCheckThreshold(false)
+        stopSegment()
+        isRebuildingPlayer = true
+        try {
+            block()
+        } finally {
+            isRebuildingPlayer = false
+            if (playerManager.activePlayer?.isPlaying == true && player.currentMediaItem?.mediaId == sessionMediaId) {
+                resumeSegment()
+            }
+        }
+    }
 
     private fun startSessionTracking(mediaId: String?, hash: Long, isReplay: Boolean = false) {
-        val nowElapsed = android.os.SystemClock.elapsedRealtime()
-        val nowEpoch = System.currentTimeMillis()
+        if (isRebuildingPlayer) return
+        finalizeSession(false)
+        sessionTrack = findSessionAudio(mediaId)?.let { Scrobble.from(it) }
         sessionMediaId = mediaId
         sessionAudioHash = hash
-        sessionStartEpochMs = nowEpoch
-        sessionSegmentStartElapsedMs = nowElapsed
+        sessionHeard = false
         sessionListenedMs = 0L
         sessionUnflushedDurationMs = 0L
         sessionPlayRecorded = false
@@ -192,12 +266,14 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         sessionPendingReplay = isReplay
         historyRowIdDeferred = null
         // Gapless transitions never re-fire onIsPlayingChanged, so pick up the current state here.
-        sessionHeard = ::playerManager.isInitialized && playerManager.activePlayer?.isPlaying == true
+        if (playerManager.activePlayer?.isPlaying == true) resumeSegment()
     }
 
     private fun finalizeSession(completed: Boolean) {
-        if (sessionAudioHash != 0L) {
+        if (sessionAudioHash != 0L && !isRebuildingPlayer) {
             flushSessionDurationAndCheckThreshold(completed)
+            stopSegment()
+            sessionTrack = null
             sessionMediaId = null
             sessionAudioHash = 0L
             historyRowIdDeferred = null
@@ -207,17 +283,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private fun flushSessionDurationAndCheckThreshold(completed: Boolean, blocking: Boolean = false) {
         if (sessionAudioHash == 0L || isRebuildingPlayer) return
         val nowElapsed = android.os.SystemClock.elapsedRealtime()
-        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
-
-        if (currentPlayer?.isPlaying == true) {
+        // The pause callback arrives after isPlaying has already become false.
+        if (segmentPlaying) {
             val delta = nowElapsed - sessionSegmentStartElapsedMs
             if (delta > 0) {
                 sessionListenedMs += delta
                 sessionUnflushedDurationMs += delta
             }
             sessionSegmentStartElapsedMs = nowElapsed
-        } else {
-            sessionSegmentStartElapsedMs = nowElapsed // reset anchor anyway
+            scheduleScrobble()
         }
 
         val durationToFlush = sessionUnflushedDurationMs
@@ -234,7 +308,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     songStatRepository.recordComplete(hash)
                 }
             } else {
-                serviceScope.launch(Dispatchers.IO) {
+                statsScope.launch {
                     songStatRepository.recordComplete(hash)
                 }
             }
@@ -280,7 +354,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
         } else {
             if (shouldRecordPlay) {
-                historyRowIdDeferred = serviceScope.async(Dispatchers.IO) {
+                historyRowIdDeferred = statsScope.async {
                     if (durationToFlush > 0) songStatRepository.addPlayDuration(hash, durationToFlush)
                     val rowId = songStatRepository.recordPlay(hash)
                     if (rowId != -1L) {
@@ -290,15 +364,36 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     rowId
                 }
             } else {
-                serviceScope.launch(Dispatchers.IO) { job() }
+                statsScope.launch { job() }
             }
         }
     }
 
-    private fun getAudioHashFromCache(mediaId: String?): Long {
-        if (mediaId == null) return 0L
-        val audioId = mediaId.toLongOrNull() ?: return 0L
-        return cachedSongList.find { it.id == audioId }?.hash ?: 0L
+    private fun findSessionAudio(mediaId: String?): Audio? {
+        val id = mediaId?.toLongOrNull() ?: return null
+        return MediaPlaybackManager.getSongs().getOrNull(player.currentMediaItemIndex)?.takeIf { it.id == id }
+            ?: MediaPlaybackManager.getCurrentSong()?.takeIf { it.id == id }
+            ?: MediaPlaybackManager.getSongs().find { it.id == id }
+            ?: cachedSongList.find { it.id == id }
+    }
+
+    private fun getAudioHashFromCache(mediaId: String?) = findSessionAudio(mediaId)
+        ?.takeUnless { SongUri.parse(it.uri)?.podcast == true }?.hash ?: 0L
+
+    private fun MediaItem?.episode() =
+        SongUri.parse(this?.localConfiguration?.uri?.toString(), packageName)?.takeIf { it.podcast }
+
+    private fun saveEpisode(item: MediaItem?, position: Long, duration: Long, ended: Boolean = false) {
+        val ref = item.episode() ?: return
+        // Empty or failed preparations must not erase the last good bookmark.
+        if (position <= 0 && !ended) return
+        PodcastProgress.save(this, ref.hash, PodcastProgress.checkpoint(position, duration, ended))
+    }
+
+    private fun checkpointEpisode(ended: Boolean = false) {
+        if (isPlayerInitialized && !isRebuildingPlayer) {
+            saveEpisode(player.currentMediaItem, player.currentPosition, player.duration, ended)
+        }
     }
 
     /**
@@ -326,16 +421,19 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private lateinit var playbackErrorNotifier: PlaybackErrorNotifier
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val statsJob = SupervisorJob()
+    private val statsScope = CoroutineScope(Dispatchers.IO + statsJob)
     private var playbackParamsJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** ReplayGain in dB per media id for the current mode; cleared whenever the RG preferences change. */
-    private val replayGainDbCache = ConcurrentHashMap<String, Float>()
-    private val replayGainLookups: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private lateinit var loudness: LoudnessStore
+    private lateinit var loudnessScanner: LoudnessScanner
 
-    @Volatile
-    private var replayGainGeneration = 0
+    /** The song playing now, if it started before it was measured. It keeps its volume until the end. */
+    private var unmeasuredSong: String? = null
+    private var libraryGainDb = -5f
+    private var libraryById = emptyMap<Long, Audio>()
     private var periodicStateSaveJob: Job? = null
 
     /**
@@ -400,7 +498,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onCreate() {
         super.onCreate()
+        Scrobbler.start(applicationContext)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        FineVolume.attach(this)
+        loudness = LoudnessStore.get(this)
+        loudnessScanner = LoudnessScanner(applicationContext) {
+            mainHandler.post { if (::playerManager.isInitialized) playerManager.refreshReplayGain(upcomingOnly = true) }
+        }
 
         volumeObserver = VolumeObserver(context = applicationContext, ownerTag = TAG) {
             if (AudioPreferences.isUsbDacEnabled()) {
@@ -483,9 +587,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
                 val audioSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(hiresEnabled)
+                    .setEnableAudioOutputPlaybackParameters(hiresEnabled)
                     // CRITICAL FOR USB DACs: Tell ExoPlayer to read the USB/HDMI capabilities
                     .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
-                    .setAudioProcessors(processors.toTypedArray())
+                    .setAudioProcessors(if (hiresEnabled) emptyArray() else processors.toTypedArray())
                     .build()
 
                 // If the user has a home theater / USB DAC, we MIGHT want offload for Atmos/Dolby
@@ -510,6 +615,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                  */
                 return FelicityAudioSink(
                         defaultSinkProvider = { audioSink },
+                        floatProcessors = if (hiresEnabled) processors.toTypedArray() else emptyArray(),
                         context = context,
                         nativeDsp = audioProcessorManager.nativeDspProcessor,
                         visualizer = audioProcessorManager.visualizerProcessor)
@@ -585,12 +691,29 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
         }
 
+        // Save the committed playback order, after asynchronous queue preparation.
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            MediaPlaybackManager.songListFlow.collectLatest {
+                delay(200L) // Coalesce batch additions and drag gestures.
+                savePlaybackStateToDatabase()
+            }
+        }
+
         // Keep an up-to-date song list in memory. Room emits a fresh list every time the
         // library changes (scan, delete, etc.) so onGetChildren always returns current data
         // without a blocking database call.
         serviceScope.launch {
             audioRepository.getAllAudio().collect { list ->
-                cachedSongList = list
+                val median = ReplayGain.median(list.mapNotNull { ReplayGain.parse(it.replayGainTrackGain) })
+                val index = list.associateBy { it.id }
+                withContext(Dispatchers.Main) {
+                    cachedSongList = list
+                    libraryById = index
+                    libraryGainDb = median
+                    // Long mixes last, they keep the others waiting for minutes.
+                    loudnessScanner.library(list.filterNot(LoudnessScanner::tagged).sortedBy { it.duration }.mapNotNull(LoudnessScanner::song))
+                    onReplayGainPreferenceChanged()
+                }
             }
         }
     }
@@ -643,15 +766,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         Log.i(TAG, "LoadControl configured for ${if (hiresEnabled) "Hi-Res" else "Standard"} mode")
 
         // Build new player manager instance
+        val postMix = audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced())
         val defaultAudioSink = DefaultAudioSink.Builder(this)
             .setEnableFloatOutput(hiresEnabled)
+            .setEnableAudioOutputPlaybackParameters(hiresEnabled)
             .setAudioCapabilities(AudioCapabilities.getCapabilities(this))
             // Apply Post-Mix Processors here so AudioTrack gets EQ/Visualizer if it falls back
-            .setAudioProcessors(audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced()))
+            .setAudioProcessors(if (hiresEnabled) emptyArray() else postMix)
             .build()
 
         val sharedMixer = SharedAudioMixer(FelicityAudioSink(
                 defaultSinkProvider = { defaultAudioSink },
+                floatProcessors = if (hiresEnabled) postMix else emptyArray(),
                 context = this,
                 nativeDsp = audioProcessorManager.nativeDspProcessor,
                 visualizer = audioProcessorManager.visualizerProcessor
@@ -665,6 +791,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             mediaSession?.player = newPlayer
         }
         playerManager.replayGainResolver = ::resolveReplayGainLinear
+        playerManager.refreshReplayGain()
 
         // Set initial silence state based on preferences
         setSilenceState()
@@ -688,7 +815,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Captures current playback state (full queue + position), rebuilds the player with new
      * decoder settings, restores the entire queue and resumes from the same track/position.
      */
-    private fun switchDecoder() {
+    private fun switchDecoder(): Unit = rebuilding {
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
@@ -720,7 +847,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Captures current playback state, rebuilds the player with new audio output settings,
      * restores the state seamlessly for real-time mode switching.
      */
-    private fun switchAudioMode() {
+    private fun switchAudioMode(): Unit = rebuilding {
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
@@ -829,11 +956,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * The preference store is NOT modified so the user's chosen decoder is kept intact.
      * If [failedItem] is null the call is a no-op (track already gone).
      */
-    private fun retryWithFfmpegFallback(failedItem: MediaItem?) {
+    private fun retryWithFfmpegFallback(failedItem: MediaItem?): Unit = rebuilding {
         if (failedItem == null) {
             Log.w(TAG, "retryWithFfmpegFallback: no failed item, aborting.")
             decoderFallback.finishRetry()
-            return
+            return@rebuilding
         }
 
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
@@ -864,13 +991,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // command arriving in that window (notification, widget, MediaController) is lost.
         val rebuiltPlayer = playerManager.getSessionPlayer() ?: run {
             Log.w(TAG, "FFmpeg fallback: rebuilt player unavailable, aborting.")
-            return
+            return@rebuilding
         }
         mediaSession?.player = rebuiltPlayer
 
         if (mediaItems.isEmpty()) {
             Log.w(TAG, "FFmpeg fallback: no media items to restore.")
-            return
+            return@rebuilding
         }
 
         // Keep the position the user was at. The buffer belonged to the discarded player,
@@ -891,7 +1018,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Restores the engine to [decoderMode] without writing to shared preferences.
      * Called after a failed FFmpeg fallback so the user sees no change in settings.
      */
-    private fun restoreDecoderMode(decoderMode: Int) {
+    private fun restoreDecoderMode(decoderMode: Int): Unit = rebuilding {
         val extensionMode = if (decoderMode == AudioPreferences.FFMPEG) {
             DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         } else {
@@ -922,27 +1049,22 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     /**
-     * Skips to the next track if available; otherwise restarts the current item.
+     * Skips to the next track if available, otherwise stays paused on the failed item.
      * Shared helper used by the fallback logic.
      */
-    private fun skipOrRestartTrack() {
+    private fun skipOrPauseTrack() {
         // Stay on the failed track while paused so the queue position and seek are preserved.
         if (!player.playWhenReady) return
 
         // Every track in the queue has failed (e.g. storage unmounted), so stop cycling.
-        if (++consecutivePlaybackFailures >= player.mediaItemCount) {
+        if (!player.hasNextMediaItem() || ++consecutivePlaybackFailures >= player.mediaItemCount) {
             consecutivePlaybackFailures = 0
             player.pause()
             return
         }
 
-        if (player.hasNextMediaItem()) {
-            player.seekToNextMediaItem()
-            Log.i(TAG, "Skipped to next track after decoder failure.")
-        } else {
-            player.seekToDefaultPosition()
-            Log.i(TAG, "Restarted current track (no next track available).")
-        }
+        player.seekToNextMediaItem()
+        Log.i(TAG, "Skipped to next track after playback failure.")
         player.prepare()
         player.playWhenReady = true
     }
@@ -967,14 +1089,17 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 .build()
         }
 
+        val postMix = audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced())
         val defaultAudioSink = DefaultAudioSink.Builder(this)
             .setEnableFloatOutput(hiresEnabled)
+            .setEnableAudioOutputPlaybackParameters(hiresEnabled)
             .setAudioCapabilities(AudioCapabilities.getCapabilities(this))
-            .setAudioProcessors(audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced()))
+            .setAudioProcessors(if (hiresEnabled) emptyArray() else postMix)
             .build()
 
         val sharedMixer = SharedAudioMixer(FelicityAudioSink(
                 defaultSinkProvider = { defaultAudioSink },
+                floatProcessors = if (hiresEnabled) postMix else emptyArray(),
                 context = this,
                 nativeDsp = audioProcessorManager.nativeDspProcessor,
                 visualizer = audioProcessorManager.visualizerProcessor
@@ -988,6 +1113,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             mediaSession?.player = newPlayer
         }
         playerManager.replayGainResolver = ::resolveReplayGainLinear
+        playerManager.refreshReplayGain()
 
         setSilenceState()
         configureGaplessPlayback()
@@ -1043,77 +1169,79 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         audioProcessorManager.applyNightMode(enabled)
     }
 
-    /**
-     * Parses an embedded ReplayGain gain string (e.g. "+5.32 dB" or "-2.1dB") into a float
-     * in dB. Returns 0.0 if the string is null, empty, or cannot be parsed.
-     *
-     * The function strips the trailing " dB" / "dB" suffix (case-insensitive) and any
-     * leading/trailing whitespace before parsing the number, so it handles all common
-     * tag formats from EAC, foobar2000, MusicBrainz Picard, and mp3gain.
-     */
-    private fun parseReplayGainDb(audio: Audio, mode: String): Float {
-        val raw = if (mode == EqualizerPreferences.REPLAY_GAIN_MODE_ALBUM) {
-            audio.replayGainAlbumGain ?: audio.replayGainTrackGain
-        } else {
-            audio.replayGainTrackGain ?: audio.replayGainAlbumGain
-        } ?: return 0f
-
-        return try {
-            raw.trim()
-                .replace(Regex("(?i)\\s*dB$"), "")
-                .trim()
-                .toFloat()
-        } catch (_: NumberFormatException) {
-            Log.w(TAG, "Could not parse ReplayGain string: '$raw'")
-            0f
-        }
+    private fun resolvedGain(item: MediaItem?): ReplayGain? {
+        if (!EqualizerPreferences.isAutoReplayGainEnabled()) return null
+        if (item == null) return ReplayGain(libraryGainDb.coerceAtMost(0f), GainSource.ESTIMATED)
+        val song = item.mediaId.toLongOrNull()?.let { libraryById[it] }
+        val tags = item.mediaMetadata.extras
+        val ref = songUri(item)
+        val albumMode = EqualizerPreferences.getReplayGainMode() == EqualizerPreferences.REPLAY_GAIN_MODE_ALBUM
+        val stream = liveKey(ref)
+        return ReplayGain.resolve(
+                song?.replayGainTrackGain ?: tags?.getString("rg.track"),
+                song?.replayGainAlbumGain ?: tags?.getString("rg.album"),
+                song?.replayGainTrackPeak ?: tags?.getString("rg.trackPeak"),
+                song?.replayGainAlbumPeak ?: tags?.getString("rg.albumPeak"),
+                albumMode, libraryGainDb, ref?.podcast == true, ref?.radio == true,
+                if (stream != null) loudness.get(stream, "") else measured(item, song, albumMode))
     }
 
-    /**
-     * Linear ReplayGain for [item], called on the main thread by the player manager. Returns 1.0
-     * when auto-RG is off or the gain is not known yet; in the latter case the tag is looked up
-     * in the background and the manager is asked to re-apply the gain once it is cached.
-     */
-    private fun resolveReplayGainLinear(item: MediaItem?): Float {
-        val mediaId = item?.mediaId ?: return 1.0f
-        if (!EqualizerPreferences.isAutoReplayGainEnabled()) return 1.0f
+    private fun songUri(item: MediaItem): SongUri? =
+        SongUri.parse(item.localConfiguration?.uri?.toString() ?: libraryById[item.mediaId.toLongOrNull()]?.uri, packageName)
 
-        val cachedDb = replayGainDbCache[mediaId]
-        if (cachedDb != null) return replayGainDbToLinear(cachedDb)
-
-        val audioId = mediaId.toLongOrNull() ?: return 1.0f
-        if (!replayGainLookups.add(mediaId)) return 1.0f
-
-        val generation = replayGainGeneration
-        val mode = EqualizerPreferences.getReplayGainMode()
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val audio = audioRepository.getAudioById(audioId)
-                val db = if (audio != null) parseReplayGainDb(audio, mode) else 0f
-                if (generation != replayGainGeneration) return@launch
-                if (replayGainDbCache.size >= REPLAY_GAIN_CACHE_LIMIT) replayGainDbCache.clear()
-                replayGainDbCache[mediaId] = db
-                if (db != 0f) Log.d(TAG, "Auto-RG resolved: ${db}dB for track: ${audio?.title}")
-                mainHandler.post {
-                    if (generation == replayGainGeneration && ::playerManager.isInitialized) {
-                        playerManager.refreshReplayGain()
-                    }
-                }
-            } finally {
-                replayGainLookups.remove(mediaId)
-            }
-        }
-        return 1.0f
+    /** A station, or a podcast with all of its episodes. */
+    private fun liveKey(ref: SongUri?) = when {
+        ref == null -> null
+        ref.radio -> "live:" + ref.key
+        ref.podcast -> "live:" + ref.key.substringBeforeLast('-')
+        else -> null
     }
 
-    private fun replayGainDbToLinear(db: Float): Float = 10f.pow(db.coerceIn(-30f, 30f) / 20f)
+    private fun scannable(item: MediaItem): LoudnessScanner.Song? {
+        libraryById[item.mediaId.toLongOrNull()]?.let { return if (LoudnessScanner.tagged(it)) null else LoudnessScanner.song(it) }
+        val ref = songUri(item)?.takeUnless { it.radio || it.podcast } ?: return null
+        val tags = item.mediaMetadata.extras
+        if (ReplayGain.parse(tags?.getString("rg.track")) != null || ReplayGain.parse(tags?.getString("rg.album")) != null) return null
+        return LoudnessScanner.Song(ref.key, "", ref.uri(packageName))
+    }
 
-    /** Drops cached gains and re-applies ReplayGain to what is playing, after a mode change. */
+    private fun measured(item: MediaItem, song: Audio?, albumMode: Boolean): Loudness? {
+        val key = scannable(item)?.takeUnless { it.key == unmeasuredSong } ?: return null
+        val own = loudness.get(key.key, key.stamp) ?: return null
+        if (!albumMode || song == null) return own
+        val album = cachedSongList.filter {
+            if (song.albumId != 0L) it.albumId == song.albumId
+            else !song.album.isNullOrBlank() && it.album == song.album && it.albumArtist == song.albumArtist
+        }
+        val all = album.mapNotNull { a ->
+            LoudnessScanner.song(a)?.let { loudness.get(it.key, it.stamp) }?.let { it to a.duration }
+        }
+        return if (all.size == album.size) LoudnessMeter.album(all) ?: own else own
+    }
+
+    private fun resolveReplayGainLinear(item: MediaItem?): ItemGain {
+        val gain = resolvedGain(item) ?: return ItemGain(1f)
+        val key = item?.let { liveKey(songUri(it)) } ?: return ItemGain(gain.linear)
+        return ItemGain(gain.linear, Live(loudness.get(key, "") != null) { loudness.put(key, "", Loudness(it, 1f)) })
+    }
+
+    /** What plays now, plays next and has just played is measured before the rest of the library. */
+    private fun updateLoudnessQueue(item: MediaItem?) {
+        val current = item?.let(::scannable)
+        val before = unmeasuredSong
+        unmeasuredSong = current?.takeIf { loudness.get(it.key, it.stamp) == null }?.key
+        if (before != null && before == current?.key && unmeasuredSong == null) playerManager.refreshReplayGain()
+        val index = player.currentMediaItemIndex
+        loudnessScanner.playing(listOf(index, player.nextMediaItemIndex, index - 1)
+            .filter { it in 0 until player.mediaItemCount }
+            .mapNotNull { scannable(player.getMediaItemAt(it)) })
+    }
+
     private fun onReplayGainPreferenceChanged() {
-        replayGainGeneration++
-        replayGainDbCache.clear()
-        replayGainLookups.clear()
-        if (::playerManager.isInitialized) playerManager.refreshReplayGain()
+        if (::playerManager.isInitialized) {
+            playerManager.refreshReplayGain()
+            buildAndPushSnapshot()
+        }
     }
 
     /** Applies a new pan value immediately to the processor and persists it. */
@@ -1149,6 +1277,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isRebuildingPlayer) return
             val format = player.audioFormat
             if (format != null && format.pcmEncoding != C.ENCODING_INVALID) {
                 val encodingName = when (format.pcmEncoding) {
@@ -1163,25 +1292,26 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
 
             if (isPlaying) {
-                sessionHeard = true
                 MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PLAYING)
                 val currentId = player.currentMediaItem?.mediaId
-                if (currentId != null && sessionMediaId == null) {
+                if (currentId != null && sessionMediaId != currentId) {
                     val hash = getAudioHashFromCache(currentId)
                     // The new session reads isPlaying itself, so it is marked as heard.
                     if (hash != 0L) startSessionTracking(currentId, hash, false)
                 } else if (currentId != null) {
-                    sessionSegmentStartElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    resumeSegment()
                 }
                 startPeriodicStateSaving()
                 startSnapshotPulse() // internally calls buildAndPushSnapshot() immediately, no need to call it again here
                 broadcastWidgetUpdate()
             } else {
+                checkpointEpisode()
                 flushSessionDurationAndCheckThreshold(false)
+                stopSegment()
+                stopPeriodicStateSaving()
+                stopSnapshotPulse()
                 if (player.playbackState == Player.STATE_READY) {
                     MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PAUSED)
-                    stopPeriodicStateSaving()
-                    stopSnapshotPulse()
                     savePlaybackStateToDatabase() // Save immediately when paused
                     broadcastWidgetUpdate()
                 }
@@ -1244,6 +1374,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     buildAndPushSnapshot()
                 }
                 Player.STATE_ENDED -> {
+                    checkpointEpisode(ended = true)
                     // Only treat as a true "ended" event in REPEAT_OFF mode.
                     // For REPEAT_ONE / REPEAT_QUEUE, ExoPlayer loops automatically and
                     // STATE_ENDED is never actually reached.
@@ -1262,11 +1393,21 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_STOPPED)
                     stopPeriodicStateSaving()
                     stopSnapshotPulse()
+                    savePlaybackStateToDatabase()
                 }
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (player.currentMediaItem?.localConfiguration?.uri?.authority == packageName + ".subsonic" &&
+                    (error.errorCode in 2000..2999 || generateSequence(error.cause) { it.cause }
+                        .any { it is IOException && it !is ParserException })) {
+                if (decoderFallback.isRetryInFlight) decoderFallback.finishRetry()
+                player.pause()
+                Toast.makeText(this@FelicityPlayerService, app.simple.felicity.engine.R.string.subsonic_play_error,
+                        Toast.LENGTH_LONG).show()
+                return
+            }
             val currentPos = player.currentPosition
             val duration = player.duration
             val hasEofCause = generateSequence(error.cause) { it.cause }.any { it is EOFException }
@@ -1336,7 +1477,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                                 failedItem.getProperMediaTitle(),
                                 error
                         )
-                        skipOrRestartTrack()
+                        skipOrPauseTrack()
                     } else if (!decoderFallback.isSticky
                             && AudioPreferences.isFallbackToSoftwareDecoderEnabled()
                             && AudioPreferences.getAudioDecoder() != AudioPreferences.FFMPEG) {
@@ -1354,7 +1495,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                                 failedItem.getProperMediaTitle(),
                                 error
                         )
-                        skipOrRestartTrack()
+                        skipOrPauseTrack()
                     }
                 }
                 PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> {
@@ -1363,7 +1504,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                             player.currentMediaItem.getProperMediaTitle(),
                             error
                     )
-                    skipOrRestartTrack()
+                    skipOrPauseTrack()
                 }
                 else -> {
                     Log.e(TAG, "Playback error: ${error.message} (code: ${error.errorCode})")
@@ -1378,6 +1519,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (isRebuildingPlayer) return
+            updateLoudnessQueue(mediaItem)
+            // The system UI loads the cover itself, and our provider is not exported.
+            mediaItem?.mediaMetadata?.artworkUri?.takeIf { it.authority == "$packageName.subsonic" }?.let {
+                runCatching { grantUriPermission("com.android.systemui", it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
             /*
              * Decide whether the sticky FFmpeg segment may end now.
              *
@@ -1416,16 +1563,16 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                         && isForwardNavigation
                         && previousItemDurationMs > 0
                         && previousItemEndPositionMs < previousItemDurationMs * SKIP_THRESHOLD) {
-                    serviceScope.launch(Dispatchers.IO) {
+                    statsScope.launch {
                         val audioId = prevMediaId.toLongOrNull() ?: return@launch
                         val audio = audioRepository.getAudioById(audioId) ?: return@launch
+                        if (SongUri.parse(audio.uri)?.podcast == true) return@launch
                         songStatRepository.recordSkip(audio.hash)
                         Log.d(TAG, "Skip recorded for: ${audio.title} (pos=${previousItemEndPositionMs}ms / dur=${previousItemDurationMs}ms, reason=$reason)")
                     }
                 }
-
-                finalizeSession(reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             }
+            finalizeSession(reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
 
             // Record a play event for the newly active song, but only when the player is
             // actually going to play it — skip this if the queue is being browsed while paused.
@@ -1442,9 +1589,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 }
             } ?: run {
                 previousItemMediaId = null
-                finalizeSession(false)
             }
 
+            mediaItem.episode()?.let { ref ->
+                val position = PodcastProgress.resume(PodcastProgress.read(this@FelicityPlayerService, ref.hash))
+                if (player.currentPosition != position) player.seekTo(position)
+                currentItemDurationMs = player.duration.coerceAtLeast(0)
+            }
             MediaPlaybackManager.notifyCurrentPosition(player.currentMediaItemIndex)
 
             // After notifyCurrentPosition runs, the queue-replacement guard may have just been
@@ -1478,6 +1629,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 reason: Int
         ) {
             super.onPositionDiscontinuity(oldPosition, newPosition, reason)
+            if (isRebuildingPlayer) return
             // We want to capture the outgoing song's position and duration before ExoPlayer
             // hands control to the next item. This fires BEFORE onMediaItemTransition, so
             // player.duration still reflects the old track — perfect timing for us.
@@ -1488,6 +1640,19 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             // so checking mediaItemIndex alone would miss that removal entirely.
             val isItemRemoved = reason == Player.DISCONTINUITY_REASON_REMOVE
             val isItemSwitch = oldPosition.mediaItemIndex != newPosition.mediaItemIndex
+            val automatic = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+            if (isItemSwitch || isItemRemoved || automatic) {
+                saveEpisode(oldPosition.mediaItem, oldPosition.positionMs, currentItemDurationMs, automatic)
+            } else if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                    oldPosition.mediaItem?.mediaId == newPosition.mediaItem?.mediaId) {
+                val ref = newPosition.mediaItem.episode()
+                if (ref != null && newPosition.positionMs == 0L &&
+                        PodcastProgress.read(this@FelicityPlayerService, ref.hash) > 0) {
+                    PodcastProgress.save(this@FelicityPlayerService, ref.hash, 0)
+                } else {
+                    saveEpisode(newPosition.mediaItem, newPosition.positionMs, player.duration)
+                }
+            }
 
             if (reason == Player.DISCONTINUITY_REASON_SEEK || isItemRemoved || isItemSwitch) {
                 if (isItemSwitch) {
@@ -1510,19 +1675,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !isItemSwitch) {
                 debouncedSavePlaybackState()
-
-                if (currentItemDurationMs > 0
-                        && oldPosition.positionMs >= currentItemDurationMs * REPLAY_END_THRESHOLD
-                        && newPosition.positionMs <= currentItemDurationMs * REPLAY_START_THRESHOLD) {
-                    val audioId = player.currentMediaItem?.mediaId?.toLongOrNull()
-                    if (audioId != null) {
-                        serviceScope.launch(Dispatchers.IO) {
-                            val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                            songStatRepository.recordReplay(audio.hash)
-                            Log.d(TAG, "Replay recorded for: ${audio.title} (seek to beginning)")
-                        }
-                    }
-                }
             }
 
             if (isItemRemoved || isItemSwitch) {
@@ -1812,9 +1964,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onDestroy() {
+        checkpointEpisode()
+        loudnessScanner.stop()
+        finalizeSession(false)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
 
+        stopPeriodicStateSaving()
+        seekStateSaveJob?.cancel()
         savePlaybackStateToDatabaseBlocking()
+        // These jobs only use IO and Room. Drain the last listening segment before teardown.
+        statsJob.complete()
+        runBlocking { statsJob.join() }
+        serviceScope.cancel()
         unregisterSharedPreferenceChangeListener()
 
         // Remove the service-level USB DAC listener first so it no longer receives
@@ -1858,27 +2019,28 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         super.onDestroy()
     }
 
-    private fun savePlaybackStateToDatabase() {
+    private fun savePlaybackStateToDatabase(periodic: Boolean = false) {
         serviceScope.launch(Dispatchers.Main.immediate) {
             // The debounced job may fire after the session/player was torn down (e.g. the
             // activity backgrounded while the timer was pending); saving nothing beats
             // crashing the whole process in that window.
             val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
-            if (currentPlayer == null) return@launch
+            if (currentPlayer == null || currentPlayer.mediaItemCount == 0 && MediaPlaybackManager.getQueueSize() > 0) return@launch
 
             val seek = currentPlayer.currentPosition
 
             PlaybackStateManager.saveCurrentPlaybackState(
                     applicationContext,
                     TAG,
-                    seekOverride = seek
+                    seekOverride = seek,
+                    periodic = periodic
             )
         }
     }
 
     private fun savePlaybackStateToDatabaseBlocking() {
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
-        if (currentPlayer == null) return
+        if (currentPlayer == null || currentPlayer.mediaItemCount == 0 && MediaPlaybackManager.getQueueSize() > 0) return
 
         val seek = currentPlayer.currentPosition
 
@@ -1921,7 +2083,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val isPlaying = currentPlayer.isPlaying
         val songId = mediaItem.mediaId.toLongOrNull() ?: -1L
 
-        val intent = Intent("app.simple.felicity.ACTION_WIDGET_UPDATE").apply {
+        val intent = Intent("io.github.robot3498712.funkloch.ACTION_WIDGET_UPDATE").apply {
             setPackage(applicationContext.packageName)
             putExtra(WidgetExtras.EXTRA_TITLE, title)
             putExtra(WidgetExtras.EXTRA_ARTIST, artist)
@@ -1944,9 +2106,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         snapshotPulseJob = serviceScope.launch(Dispatchers.Main.immediate) {
             buildAndPushSnapshot() // fire once immediately so the UI never waits
-            while (isActive) {
-                delay(3_000L.milliseconds)
-                buildAndPushSnapshot()
+            AudioPipelineManager.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { observed ->
+                if (observed) {
+                    while (isActive) {
+                        delay(3_000L.milliseconds)
+                        buildAndPushSnapshot()
+                    }
+                }
             }
         }
 
@@ -2019,10 +2185,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         // Decoder info
         val decoderLabel = when {
-            currentDecoderName.contains("ffmpeg", ignoreCase = true) -> "Felicity Native FFmpeg Decoder"
+            currentDecoderName.contains("ffmpeg", ignoreCase = true) -> "Funkloch Native FFmpeg Decoder"
             currentDecoderName.contains("c2.", ignoreCase = true) -> currentDecoderName
             currentDecoderName != "Unknown" -> currentDecoderName
-            AudioPreferences.getAudioDecoder() == AudioPreferences.FFMPEG -> "Felicity Native FFmpeg Decoder (pending)"
+            AudioPreferences.getAudioDecoder() == AudioPreferences.FFMPEG -> "Funkloch Native FFmpeg Decoder (pending)"
             else -> "Android Built-in (pending)"
         }
 
@@ -2112,7 +2278,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
         val resamplerQuality = when {
             swResampling && hwResampling -> "Kaiser Sinc + HAL"
-            swResampling -> "Felicity Native Sinc"
+            swResampling -> "Funkloch Native Sinc"
             hwResampling -> "HAL Native"
             else -> "Passthrough"
         }
@@ -2232,7 +2398,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
-        val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
+        val audio = audioId?.let { libraryById[it] } ?: findSessionAudio(mediaId)
+        val gain = resolvedGain(currentPlayer.currentMediaItem)
 
         val snapshot = AudioPipelineSnapshot(
                 trackFormat = trackFormat,
@@ -2259,7 +2426,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 replayGainTrackPeak = audio?.replayGainTrackPeak,
                 replayGainAlbumGain = audio?.replayGainAlbumGain,
                 replayGainAlbumPeak = audio?.replayGainAlbumPeak,
-                appliedReplayGainDb = mediaId?.let { replayGainDbCache[it] } ?: 0f,
+                appliedReplayGainDb = if (gain != null) 20f * kotlin.math.log10(playerManager.appliedReplayGain) else 0f,
+                replayGainSource = gain?.source,
+                replayGainEnabled = gain != null,
                 audioOutputMode = audioOutputMode,
                 deviceName = deviceName,
                 deviceBitDepthIn = deviceBitDepthIn,
@@ -2489,19 +2658,17 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private fun startPeriodicStateSaving() {
         if (periodicStateSaveJob?.isActive == true) return
 
-        periodicStateSaveJob = serviceScope.launch {
-            while (isActive) {
-                delay(10000.milliseconds) // Save every 10 seconds
-                savePlaybackStateToDatabase()
-            }
-        }
-
-        serviceScope.launch {
-            while (isActive) {
-                delay(30000.milliseconds) // Flush duration every 30 seconds
-                withContext(Dispatchers.Main) {
+        periodicStateSaveJob = serviceScope.launch(Dispatchers.Main.immediate) {
+            launch {
+                while (isActive) {
+                    delay(30_000L)
                     flushSessionDurationAndCheckThreshold(false)
                 }
+            }
+            while (isActive) {
+                delay(10_000L)
+                checkpointEpisode()
+                savePlaybackStateToDatabase(periodic = true)
             }
         }
 
@@ -2598,7 +2765,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                         MediaMetadata.Builder()
                             .setIsBrowsable(true)
                             .setIsPlayable(false)
-                            .setTitle("Felicity Music Library")
+                            .setTitle("Funkloch Music Library")
                             .build()
                 )
                 .build()
@@ -2635,9 +2802,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                             .setUri(audio.uri)
                             .setMediaMetadata(
                                     MediaMetadata.Builder()
+                                        .setExtras(audio.replayGainExtras())
                                         .setTitle(audio.getProperTitle())
                                         .setArtist(audio.getProperArtists())
                                         .setAlbumTitle(audio.getProperAlbum())
+                                        .setArtworkUri(audio.subsonicArtwork())
                                         .setIsBrowsable(false) // Songs are leaves, not folders
                                         .setIsPlayable(true)
                                         .build()
@@ -2695,9 +2864,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                             .setUri(audio.uri)
                             .setMediaMetadata(
                                     MediaMetadata.Builder()
+                                        .setExtras(audio.replayGainExtras())
                                         .setTitle(audio.getProperTitle())
                                         .setArtist(audio.getProperArtists())
                                         .setAlbumTitle(audio.getProperAlbum())
+                                        .setArtworkUri(audio.subsonicArtwork())
                                         .setIsPlayable(true)
                                         .build()
                             )
@@ -2728,9 +2899,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                                     .setUri(audio.uri)
                                     .setMediaMetadata(
                                             MediaMetadata.Builder()
+                                                .setExtras(audio.replayGainExtras())
                                                 .setTitle(audio.getProperTitle())
                                                 .setArtist(audio.getProperArtists())
                                                 .setAlbumTitle(audio.getProperAlbum())
+                                        .setArtworkUri(audio.subsonicArtwork())
                                                 .setIsPlayable(true)
                                                 .build()
                                     )
@@ -2776,6 +2949,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 mediaSession: MediaSession,
                 controller: MediaSession.ControllerInfo
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = serviceScope.future {
+            val revision = MediaPlaybackManager.queueRevision
             Log.d(TAG, "onPlaybackResumption requested by: ${controller.packageName}")
 
             val db = AudioDatabase.getInstance(applicationContext)
@@ -2792,30 +2966,31 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             val savedIndex = (state?.index ?: 0).coerceIn(0, restoredSongs.size - 1)
             val savedPositionMs = (state?.position ?: 0L).coerceAtLeast(0L)
 
-            // Keep MediaPlaybackManager's in-memory state in sync so the widget, notification
-            // favorite/repeat buttons, and stat recording all reflect the resumed queue —
-            // mediaController is null at this point so this call only updates local state.
-            withContext(Dispatchers.Main) {
-                MediaPlaybackManager.setSongs(
-                        restoredSongs, savedIndex, savedPositionMs, autoPlay = false, isRestore = true
-                )
-                state?.activeQueueId?.let { MediaPlaybackManager.setActiveQueueId(it) }
-            }
-
             val mediaItems = restoredSongs.map { audio: Audio ->
                 MediaItem.Builder()
                     .setMediaId(audio.id.toString())
                     .setUri(audio.uri)
                     .setMediaMetadata(
                             MediaMetadata.Builder()
+                                .setExtras(audio.replayGainExtras())
                                 .setTitle(audio.getProperTitle())
                                 .setArtist(audio.getProperArtists())
                                 .setAlbumTitle(audio.getProperAlbum())
+                                        .setArtworkUri(audio.subsonicArtwork())
                                 .setIsPlayable(true)
                                 .build()
                     )
                     .build()
             }
+
+            // A user selection made while Room was loading takes precedence over resumption.
+            val restored = withContext(Dispatchers.Main) {
+                if (revision != MediaPlaybackManager.queueRevision || player.mediaItemCount > 0) return@withContext false
+                state?.activeQueueId?.let { MediaPlaybackManager.setActiveQueueId(it) }
+                MediaPlaybackManager.setSongs(restoredSongs, savedIndex, savedPositionMs, isRestore = true)
+                true
+            }
+            if (!restored) throw kotlinx.coroutines.CancellationException("Playback queue changed")
 
             Log.d(
                     TAG, "onPlaybackResumption: restoring ${mediaItems.size} items, " +
@@ -2828,7 +3003,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     companion object {
         private const val TAG = "FelicityPlayerService"
-        private const val REPLAY_GAIN_CACHE_LIMIT = 512
         private const val GAP_DURATION_MS = 800L // Duration of silence gap when gapless playback is disabled
 
         /**
@@ -2865,9 +3039,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         private const val SNAPSHOT_DEBOUNCE_MS = 200L
 
         /** Custom session command sent when the user taps the repeat button in the notification. */
-        const val COMMAND_TOGGLE_REPEAT = "app.simple.felicity.TOGGLE_REPEAT"
+        const val COMMAND_TOGGLE_REPEAT = "io.github.robot3498712.funkloch.TOGGLE_REPEAT"
 
         /** Custom session command sent when the user taps the favorite button in the notification. */
-        const val COMMAND_TOGGLE_FAVORITE = "app.simple.felicity.TOGGLE_FAVORITE"
+        const val COMMAND_TOGGLE_FAVORITE = "io.github.robot3498712.funkloch.TOGGLE_FAVORITE"
     }
 }

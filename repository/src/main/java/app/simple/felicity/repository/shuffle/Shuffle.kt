@@ -2,6 +2,27 @@ package app.simple.felicity.repository.shuffle
 
 object Shuffle {
 
+    /** Keep each occurrence distinct, even if several queue entries are the same track. */
+    fun <T> shuffledIndices(items: List<T>, currentIndex: Int, groupBy: (T) -> Any): List<Int> {
+        val indices = items.indices.toList()
+        return smartShuffle(indices, { groupBy(items[it]) }, indices.getOrNull(currentIndex))
+    }
+
+    /** Apply an active-queue edit to its permutation of the original queue. */
+    fun editedIndices(order: List<Int>, from: Int?, to: Int?, append: Boolean): List<Int> {
+        val indices = order.toMutableList()
+        if (from != null) {
+            val removed = indices.removeAt(from)
+            indices.indices.forEach { if (indices[it] > removed) indices[it]-- }
+        }
+        if (to != null) {
+            val at = if (append) indices.size else if (to == 0) 0 else indices[to - 1] + 1
+            indices.indices.forEach { if (indices[it] >= at) indices[it]++ }
+            indices.add(to, at)
+        }
+        return indices
+    }
+
     /**
      * Shuffles [items] while preventing the same artist from appearing back-to-back.
      *

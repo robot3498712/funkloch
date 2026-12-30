@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * helpers.js — Felicity Web Player
+ * helpers.js — Funkloch Web Player
  *
  * Pure utility functions with no side effects and no DOM dependencies:
  * element lookup shorthand, time formatters, HTML escaping, slider fill
@@ -101,3 +101,7 @@ function showToast(msg, duration = 2800) {
     }, duration);
 }
 
+
+function setIcon(svg, name) {
+    svg.querySelector("use").setAttribute("href", "#i-" + name);
+}

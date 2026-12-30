@@ -1,5 +1,5 @@
 /*
- * theme.css — Felicity Web Player
+ * theme.css — Funkloch Web Player
  *
  * Structural constants and color tokens for both themes.
  *
@@ -76,4 +76,15 @@
     --glass-bg:     #ffffff;
     --glass-border: rgba(0, 0, 0, 0.09);
     --glass-blur:   none;
+}
+
+.icon {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
+    vertical-align: middle;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
 }

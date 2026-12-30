@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * render.js — Felicity Web Player
+ * render.js — Funkloch Web Player
  *
  * All functions responsible for building and injecting DOM content:
  * the dashboard home screen (stats, browse panels, album and song carousels),
@@ -42,7 +42,7 @@ function renderDashboard(animate = false) {
     ].forEach(({ icon, label }) => {
         const chip = document.createElement("div");
         chip.className = "dash-stat-chip";
-        chip.innerHTML = `<span class="material-icons-round">${icon}</span><span>${label}</span>`;
+        chip.innerHTML = `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg><span>${label}</span>`;
         statsRow.appendChild(chip);
     });
     dash.appendChild(statsRow);
@@ -62,7 +62,7 @@ function renderDashboard(animate = false) {
         const card = document.createElement("button");
         card.className = "panel-card";
         card.innerHTML = `
-            <div class="panel-icon"><span class="material-icons-round">${icon}</span></div>
+            <div class="panel-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg></div>
             <span class="panel-label">${label}</span>`;
         card.addEventListener("click", () => goSection(sec));
         panelsGrid.appendChild(card);
@@ -241,7 +241,7 @@ function renderSongList(songs, ctx, mode = "list", animate = false) {
     contentBody.innerHTML = "";
     if (songs.length === 0) {
         contentBody.innerHTML =
-            `<div class="empty-state"><span class="material-icons-round empty-icon">music_off</span>
+            `<div class="empty-state"><svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-music_off"/></svg>
              <p class="empty-title">No songs found</p></div>`;
         return;
     }
@@ -270,7 +270,7 @@ function renderAlbumGrid(albums, mode = "grid", animate = false) {
     contentBody.innerHTML = "";
     if (albums.length === 0) {
         contentBody.innerHTML =
-            `<div class="empty-state"><span class="material-icons-round empty-icon">album</span>
+            `<div class="empty-state"><svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-album"/></svg>
              <p class="empty-title">No albums found</p></div>`;
         return;
     }
@@ -286,7 +286,7 @@ function renderAlbumGrid(albums, mode = "grid", animate = false) {
                     <div class="row-name">${esc(album.name)}</div>
                     <div class="row-sub">${esc(album.artist || "")} · ${plural(album.songCount, "song")}</div>
                 </div>
-                <span class="material-icons-round chevron">chevron_right</span>`;
+                <svg aria-hidden="true" class="icon chevron" viewBox="0 0 24 24"><use href="#i-chevron_right"/></svg>`;
             row.addEventListener("click", () => drillDown("albums", album.name));
             frag.appendChild(row);
         });
@@ -324,7 +324,7 @@ function renderArtistList(artists, mode = "list", animate = false) {
     contentBody.innerHTML = "";
     if (artists.length === 0) {
         contentBody.innerHTML =
-            `<div class="empty-state"><span class="material-icons-round empty-icon">person_off</span>
+            `<div class="empty-state"><svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-person_off"/></svg>
              <p class="empty-title">No artists found</p></div>`;
         return;
     }
@@ -356,7 +356,7 @@ function renderArtistList(artists, mode = "list", animate = false) {
                     <div class="row-name">${esc(artist.name)}</div>
                     <div class="row-sub">${plural(artist.songCount, "song")} · ${plural(artist.albumCount, "album")}</div>
                 </div>
-                <span class="material-icons-round chevron">chevron_right</span>`;
+                <svg aria-hidden="true" class="icon chevron" viewBox="0 0 24 24"><use href="#i-chevron_right"/></svg>`;
             row.addEventListener("click", () => drillDown("artists", artist.name));
             frag.appendChild(row);
         });
@@ -376,7 +376,7 @@ function renderGenreList(genres, mode = "list", animate = false) {
     contentBody.innerHTML = "";
     if (genres.length === 0) {
         contentBody.innerHTML =
-            `<div class="empty-state"><span class="material-icons-round empty-icon">music_off</span>
+            `<div class="empty-state"><svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-music_off"/></svg>
              <p class="empty-title">No genres found</p></div>`;
         return;
     }
@@ -390,7 +390,7 @@ function renderGenreList(genres, mode = "list", animate = false) {
             card.style.borderColor = `${fg}44`;
             card.innerHTML = `
                 <div class="genre-card-icon-wrap" style="background:${bg}; border:1px solid ${fg}55; border-radius:var(--r-md);">
-                    <span class="material-icons-round" style="color:${fg}">music_note</span>
+                    <svg aria-hidden="true" class="icon" style="color:${fg}" viewBox="0 0 24 24"><use href="#i-music_note"/></svg>
                 </div>
                 <div class="genre-card-name">${esc(genre.name || "Unknown")}</div>
                 <div class="genre-card-sub">${plural(genre.songCount, "song")}</div>`;
@@ -407,13 +407,13 @@ function renderGenreList(genres, mode = "list", animate = false) {
             row.className = "genre-row";
             row.innerHTML = `
                 <div class="genre-icon-wrap" style="background:${bg}; border:1px solid ${fg}33;">
-                    <span class="material-icons-round" style="color:${fg}">music_note</span>
+                    <svg aria-hidden="true" class="icon" style="color:${fg}" viewBox="0 0 24 24"><use href="#i-music_note"/></svg>
                 </div>
                 <div class="row-info">
                     <div class="row-name">${esc(genre.name || "Unknown")}</div>
                     <div class="row-sub">${plural(genre.songCount, "song")}</div>
                 </div>
-                <span class="material-icons-round chevron">chevron_right</span>`;
+                <svg aria-hidden="true" class="icon chevron" viewBox="0 0 24 24"><use href="#i-chevron_right"/></svg>`;
             row.addEventListener("click", () => drillDown("genres", genre.name));
             frag.appendChild(row);
         });

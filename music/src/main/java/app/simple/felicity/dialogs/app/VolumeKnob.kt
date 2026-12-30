@@ -1,13 +1,10 @@
 package app.simple.felicity.dialogs.app
 
 import android.content.Context
-import android.database.ContentObserver
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -16,75 +13,27 @@ import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.fragment.app.FragmentManager
-import androidx.lifecycle.lifecycleScope
 import app.simple.felicity.databinding.DialogVolumeKnobBinding
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
-import app.simple.felicity.dialogs.app.VolumeKnob.Companion.VOLUME_REPEAT_DELAY_MS
+import app.simple.felicity.engine.audio.FineVolume
 import app.simple.felicity.extensions.dialogs.ScopedBottomSheetFragment
 import app.simple.felicity.preferences.EqualizerPreferences
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class VolumeKnob : ScopedBottomSheetFragment() {
 
-    private var audioManager: AudioManager? = null
     private lateinit var binding: DialogVolumeKnobBinding
 
-    /**
-     * Holds the latest target volume index (0..maxVolume). A value of -1 is the
-     * sentinel used before the first rotation event so the collector skips it.
-     *
-     * Using [MutableStateFlow] instead of launching a coroutine per [FelicityKnobListener.onRotate]
-     * call prevents flooding the system with redundant [AudioManager.setStreamVolume] requests:
-     * the collector only processes the latest distinct value, and the main-thread update is a
-     * simple field assignment with no allocation or scheduling overhead.
-     */
-    private val volumeFlow = MutableStateFlow(-1)
-
-    private var isEventConsumed = false
-
-    /**
-     * When the user holds down a volume button, this runnable keeps firing at a fixed interval,
-     * nudging the volume up or down one step at a time so the change feels gradual rather than
-     * jumping straight to the maximum or minimum.
-     *
-     * It reschedules itself every [VOLUME_REPEAT_DELAY_MS] milliseconds until the key is released.
-     */
-    private var volumeRepeatRunnable: Runnable? = null
     private var closeRunnable: Runnable? = null
-
-    private var isInteractingWithVolume = false
-    private val resetInteractingFlagRunnable = Runnable { isInteractingWithVolume = false }
-
-    private val volumeRepeatHandler = Handler(Looper.getMainLooper())
     private val closeHandler = Handler(Looper.getMainLooper())
-
-    /** Cached stream maximum so it is not queried inside every rotation callback. */
-    private val maxVolume: Int by lazy {
-        audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
-    }
-
-    private val volumeObserver by lazy {
-        object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                super.onChange(selfChange, uri)
-                if (!isInteractingWithVolume) {
-                    setVolumeKnobPosition()
-                }
-            }
-        }
-    }
+    private var interacting = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         binding = DialogVolumeKnobBinding.inflate(inflater, container, false)
 
         requireActivity().volumeControlStream = AudioManager.STREAM_MUSIC
-        audioManager = requireActivity().getSystemService(Context.AUDIO_SERVICE) as AudioManager?
+        FineVolume.attach(requireContext())
 
         return binding.root
     }
@@ -100,19 +49,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         binding.dotsIndicator.setCurrentPage(0)
         binding.dotsIndicator.useThemeColors = true
         binding.dotsIndicator.springStiffness = SpringForce.STIFFNESS_LOW
-
-        // Single background collector — only the latest distinct index reaches the audio manager.
-        // Launched on Dispatchers.IO because setStreamVolume is a synchronous binder (IPC) call
-        // that must not block the main thread. Note: flowOn() only shifts upstream operators;
-        // the collect block itself runs on whichever dispatcher the coroutine was launched on.
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            volumeFlow
-                .filter { it >= 0 }
-                .distinctUntilChanged()
-                .collect { index ->
-                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
-                }
-        }
 
         // Balance knob (constant-power panning).
         // Knob value 0-100 maps to pan -1 (full left) ... 0 (center) ... +1 (full right).
@@ -143,7 +79,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         })
 
         // Volume Knob
-        setVolumeKnobPosition()
+        binding.volumeKnobLayout.volumeKnob.divisionCount = 101
         binding.volumeKnobLayout.volumeKnob.setTickTexts("0", "100")
         binding.volumeKnobLayout.volumeKnob.setListener(object : FelicityKnobListener {
             override fun onIncrement(value: Float) {
@@ -151,26 +87,25 @@ class VolumeKnob : ScopedBottomSheetFragment() {
             }
 
             override fun onRotate(value: Float) {
-                // Map the 0..100 knob value to a stream index and emit — the collector deduplicates
-                // and serializes the actual AudioManager calls on a background thread.
-                volumeFlow.value = ((value / 100.0f) * maxVolume).roundToInt()
+                FineVolume.set(value)
             }
 
-            /**
-             * Stream volume is a step index, so the readout has to be a whole percent. The default
-             * one-decimal formatting printed values like "28.8" against a 0/100 scale.
-             */
-            override fun onLabel(value: Float): String = value.roundToInt().coerceIn(0, 100).toString()
+            override fun onLabel(value: Float) = FineVolume.percent.roundToInt().toString()
 
             override fun onUserInteractionStart(value: Float) {
                 stopCloseRunnable()
-                isInteractingWithVolume = true
-                handler.removeCallbacks(resetInteractingFlagRunnable)
+                interacting = true
+            }
+
+            override fun onUserInteractionCancel() {
+                interacting = false
+                setVolumeKnobPosition()
             }
 
             override fun onUserInteractionEnd(value: Float) {
+                interacting = false
+                setVolumeKnobPosition()
                 startCloseRunnable()
-                handler.postDelayed(resetInteractingFlagRunnable, 500)
             }
         })
 
@@ -356,85 +291,34 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         //            }
         //        }
 
-        // Hardware volume keys
-        dialog?.setOnKeyListener { _, keyCode, event ->
-            when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    when (event.action) {
-                        KeyEvent.ACTION_DOWN -> {
-                            binding.viewFlipper.displayedChild = 0
-                            stopCloseRunnable()
-                            isInteractingWithVolume = true
-                            handler.removeCallbacks(resetInteractingFlagRunnable)
-
-                            /**
-                             * Only kick off the repeating runnable on the very first down event
-                             * (repeatCount == 0). Subsequent hardware repeats are ignored here
-                             * because our own handler takes over the pacing from that point on.
-                             */
-                            if (event.repeatCount == 0 && isEventConsumed.not()) {
-                                isEventConsumed = true
-                                startVolumeRepeat(raising = true)
-                            }
-                        }
-                        KeyEvent.ACTION_UP -> {
-                            isEventConsumed = false
-                            stopVolumeRepeat()
-                            startCloseRunnable()
-                            handler.postDelayed(resetInteractingFlagRunnable, 500)
-                        }
-                    }
-
-                    true
+        dialog?.setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_VOLUME_UP && key != KeyEvent.KEYCODE_VOLUME_DOWN) {
+                false
+            } else {
+                if (isResumed && binding.root.hasWindowFocus() && event.action == KeyEvent.ACTION_DOWN) {
+                    binding.volumeKnobLayout.volumeKnob.cancelInteraction()
+                    binding.viewFlipper.displayedChild = 0
+                    handleVolumeKey(requireContext(), event)
+                    setVolumeKnobPosition()
+                    startCloseRunnable()
                 }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    when (event.action) {
-                        KeyEvent.ACTION_DOWN -> {
-                            binding.viewFlipper.displayedChild = 0
-                            stopCloseRunnable()
-                            isInteractingWithVolume = true
-                            handler.removeCallbacks(resetInteractingFlagRunnable)
-
-                            /**
-                             * Only kick off the repeating runnable on the very first down event
-                             * (repeatCount == 0). Subsequent hardware repeats are ignored here
-                             * because our own handler takes over the pacing from that point on.
-                             */
-                            if (event.repeatCount == 0 && isEventConsumed.not()) {
-                                isEventConsumed = true
-                                startVolumeRepeat(raising = false)
-                            }
-                        }
-                        KeyEvent.ACTION_UP -> {
-                            isEventConsumed = false
-                            stopVolumeRepeat()
-                            startCloseRunnable()
-                            handler.postDelayed(resetInteractingFlagRunnable, 500)
-                        }
-                    }
-
-                    true
-                }
-
-                else -> false
+                true
             }
+        }
+        binding.root.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+    }
+
+    private val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (!focused) stopCloseRunnable() else if (isResumed) {
+            setVolumeKnobPosition()
+            startCloseRunnable()
         }
     }
 
-    /**
-     * Fires the appropriate step function immediately, then re-posts itself every
-     * [VOLUME_REPEAT_DELAY_MS] ms so the volume climbs (or falls) one step at a time
-     * for as long as the hardware button stays pressed.
-     */
-    private fun startVolumeRepeat(raising: Boolean) {
-        stopVolumeRepeat()
-        volumeRepeatRunnable = object : Runnable {
-            override fun run() {
-                if (raising) raiseByFivePercent() else lowerByFivePercent()
-                volumeRepeatHandler.postDelayed(this, VOLUME_REPEAT_DELAY_MS)
-            }
-        }
-        volumeRepeatRunnable?.run()
+    override fun onPause() {
+        binding.volumeKnobLayout.volumeKnob.cancelInteraction()
+        stopCloseRunnable()
+        super.onPause()
     }
 
     private fun startCloseRunnable() {
@@ -459,54 +343,37 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         closeRunnable = null
     }
 
-    private fun stopVolumeRepeat() {
-        volumeRepeatRunnable?.let { volumeRepeatHandler.removeCallbacks(it) }
-        volumeRepeatRunnable = null
-    }
-
-    private fun raiseByFivePercent() {
-        val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
-        val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
-        val newVolume = (currentVolume + 0.05f * maxVolume).coerceAtMost(maxVolume)
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
-        setVolumeKnobPosition()
-    }
-
-    private fun lowerByFivePercent() {
-        val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
-        val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
-        val newVolume = (currentVolume - 0.05f * maxVolume).coerceAtLeast(0f)
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
-        setVolumeKnobPosition()
-    }
-
     override fun onStart() {
         super.onStart()
-        requireContext().contentResolver.registerContentObserver(
-                Settings.System.CONTENT_URI, true, volumeObserver)
+        FineVolume.onChanged = { if (!interacting && isResumed) setVolumeKnobPosition() }
+        FineVolume.sync()
     }
 
     override fun onStop() {
         super.onStop()
-        requireContext().contentResolver.unregisterContentObserver(volumeObserver)
+        FineVolume.onChanged = null
     }
 
     private fun setVolumeKnobPosition() {
-        val current = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
-        val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
-        binding.volumeKnobLayout.volumeKnob.setKnobPosition((current / max) * 100f)
+        binding.volumeKnobLayout.volumeKnob.setKnobPosition(FineVolume.percent, animate = false)
     }
 
-    override fun onDestroy() {
-        stopVolumeRepeat()
+    override fun onDestroyView() {
         stopCloseRunnable()
-        closeHandler.removeCallbacksAndMessages(null)
-        volumeRepeatHandler.removeCallbacksAndMessages(null)
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
+        binding.root.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focusListener)
+        dialog?.setOnKeyListener(null)
+        super.onDestroyView()
     }
 
     companion object {
+        private var lastStepTime = 0L
+
+        fun handleVolumeKey(context: Context, event: KeyEvent) {
+            if (event.repeatCount > 0 && event.eventTime - lastStepTime < VOLUME_REPEAT_DELAY_MS) return
+            lastStepTime = event.eventTime
+            FineVolume.attach(context)
+            FineVolume.step(up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)
+        }
 
         fun newInstance(): VolumeKnob {
             val fragment = VolumeKnob()
@@ -582,7 +449,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         const val TAG = "VolumeKnob"
 
         /** How long to wait between each automatic volume step while the button is held down. */
-        private const val VOLUME_REPEAT_DELAY_MS = 250L
+        private const val VOLUME_REPEAT_DELAY_MS = 90L
         private const val VOLUME_CLOSE_DELAY_MS = 3000L
     }
 }

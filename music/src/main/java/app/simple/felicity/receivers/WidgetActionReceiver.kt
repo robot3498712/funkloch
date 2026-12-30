@@ -157,6 +157,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
      * we mirror the same logic here for the headless widget path.
      */
     private fun restoreQueueAndPlay(context: Context, controller: MediaController, onDone: () -> Unit) {
+        val revision = MediaPlaybackManager.queueRevision
+        var retained = false
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val db = AudioDatabase.getInstance(context.applicationContext)
@@ -165,6 +167,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
                 if (!savedQueue.isNullOrEmpty() && playbackState != null) {
                     val restoredIndex = when {
+                        savedQueue.getOrNull(playbackState.index)?.hash == playbackState.currentHash -> playbackState.index
                         playbackState.currentHash == 0L -> {
                             playbackState.index.coerceIn(0, savedQueue.size - 1)
                         }
@@ -175,6 +178,9 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     }
 
                     withContext(Dispatchers.Main) {
+                        if (!controller.isConnected || controller.mediaItemCount > 0 ||
+                                revision != MediaPlaybackManager.queueRevision) return@withContext
+                        retained = true
                         // Tell MediaPlaybackManager about the restored queue. This also
                         // calls controller.setMediaItems and controller.play via autoPlay=true.
                         MediaPlaybackManager.setMediaController(controller)
@@ -187,11 +193,14 @@ class WidgetActionReceiver : BroadcastReceiver() {
                                 isRestore = true
                         )
                     }
-                } else {
+                } else if (playbackState == null) {
                     Log.w(TAG, "No saved queue found, playing all songs instead.")
                     val allSongs = db.audioDao()?.getAllAudioList()
                     if (!allSongs.isNullOrEmpty()) {
                         withContext(Dispatchers.Main) {
+                            if (!controller.isConnected || controller.mediaItemCount > 0 ||
+                                    revision != MediaPlaybackManager.queueRevision) return@withContext
+                            retained = true
                             MediaPlaybackManager.setMediaController(controller)
                             MediaPlaybackManager.setActiveQueueId(1)
                             MediaPlaybackManager.setSongs(
@@ -207,16 +216,19 @@ class WidgetActionReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 Log.e(TAG, "Error restoring queue from database: ${e.message}", e)
             } finally {
-                withContext(Dispatchers.Main) { onDone() }
+                withContext(Dispatchers.Main) {
+                    if (!retained) controller.release()
+                    onDone()
+                }
             }
         }
     }
 
     companion object {
-        const val ACTION_PLAY_PAUSE = "app.simple.felicity.ACTION_WIDGET_PLAY_PAUSE"
-        const val ACTION_NEXT = "app.simple.felicity.ACTION_WIDGET_NEXT"
-        const val ACTION_PREV = "app.simple.felicity.ACTION_WIDGET_PREV"
-        const val ACTION_OPEN_APP = "app.simple.felicity.ACTION_WIDGET_OPEN_APP"
+        const val ACTION_PLAY_PAUSE = "io.github.robot3498712.funkloch.ACTION_WIDGET_PLAY_PAUSE"
+        const val ACTION_NEXT = "io.github.robot3498712.funkloch.ACTION_WIDGET_NEXT"
+        const val ACTION_PREV = "io.github.robot3498712.funkloch.ACTION_WIDGET_PREV"
+        const val ACTION_OPEN_APP = "io.github.robot3498712.funkloch.ACTION_WIDGET_OPEN_APP"
     }
 }
 

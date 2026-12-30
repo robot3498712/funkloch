@@ -1,5 +1,7 @@
 package app.simple.felicity.glide.filedescriptorcover
 
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.subsonic.PodcastStore
 import android.content.res.AssetFileDescriptor
 import android.media.MediaMetadataRetriever
 import android.webkit.URLUtil
@@ -17,6 +19,12 @@ class DescriptorCoverFetcher(private val descriptorCoverModel: DescriptorCoverMo
         var file: AssetFileDescriptor? = null
 
         try {
+            val context = descriptorCoverModel.context
+            SongUri.parse(descriptorCoverModel.fileUri.toString(), context.packageName)?.let {
+                val bytes = PodcastStore.artwork(context, it).use { stream -> stream.readBytes() }
+                callback.onDataReady(ByteArrayInputStream(bytes))
+                return
+            }
             if (URLUtil.isValidUrl(descriptorCoverModel.fileUri.toString()) &&
                 (descriptorCoverModel.fileUri.toString().startsWith("http")
                         || descriptorCoverModel.fileUri.toString().startsWith("https")

@@ -31,10 +31,14 @@ object AudioCover {
      *
      * @param context Android context used for MediaStore and SAF queries.
      * @param audio Audio model whose URI or path drives the lookup.
+     * @param placeholder Whether to return the placeholder when no artwork is found, else null.
      * @return Bitmap of audio cover, or a placeholder if no artwork is found.
      */
-    fun load(context: Context, audio: Audio): Bitmap? {
+    fun load(context: Context, audio: Audio, placeholder: Boolean = true): Bitmap? {
         val audioPath = audio.uri ?: return null
+        if (audioPath.startsWith("content://" + context.packageName + ".subsonic/")) {
+            return BaseCoverLoader.loadEmbeddedArtwork(context, audioPath.toUri(), audio.albumId)
+        }
         val isSAFPath = audioPath.startsWith("content://")
 
         if (LibraryPreferences.isUseMediaStoreArtwork()) {
@@ -74,7 +78,7 @@ object AudioCover {
         Log.d("AudioCover", "Embedded artwork ${if (embeddedArtwork != null) "found" else "not found"} for ${audio.title}")
         if (embeddedArtwork != null) return embeddedArtwork
 
-        return BaseCoverLoader.loadEmptyAudioCover()
+        return if (placeholder) BaseCoverLoader.loadEmptyAudioCover(context) else null
     }
 }
 

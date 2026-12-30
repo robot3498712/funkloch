@@ -1,5 +1,5 @@
 /*
- * layout.css — Felicity Web Player
+ * layout.css — Funkloch Web Player
  *
  * Global reset and the two-column app layout:
  *   Left column (screens-container) — fills remaining space, holds all screens.
@@ -192,7 +192,7 @@ html, body {
 }
 
 .back-btn:hover { background: var(--accent-dim); }
-.back-btn .material-icons-round { font-size: 14px !important; }
+.back-btn .icon { font-size: 14px !important; }
 .back-btn.hidden { display: none; }
 
 /* Search bar. */
@@ -212,7 +212,7 @@ html, body {
 
 .search-bar:focus-within { border-color: var(--accent); }
 
-.search-bar .material-icons-round { font-size: 16px !important; color: var(--text-3); flex-shrink: 0; }
+.search-bar .icon { font-size: 16px !important; color: var(--text-3); flex-shrink: 0; }
 
 .search-bar input {
     flex: 1;
@@ -244,7 +244,7 @@ html, body {
 }
 
 .icon-btn:hover { background: var(--hover); color: var(--text-1); border-color: var(--sep-c); }
-.icon-btn .material-icons-round { font-size: 20px !important; }
+.icon-btn .icon { font-size: 20px !important; }
 
 /* On small screens keep the search bar from crushing everything. */
 @media (max-width: 600px) {

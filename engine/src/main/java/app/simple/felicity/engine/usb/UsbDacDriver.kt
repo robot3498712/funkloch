@@ -609,7 +609,7 @@ class UsbDacDriver private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "UsbDacDriver"
-        private const val ACTION_USB_PERMISSION = "app.simple.felicity.USB_PERMISSION"
+        private const val ACTION_USB_PERMISSION = "io.github.robot3498712.funkloch.USB_PERMISSION"
 
         /**
          * Maximum attenuation in dB to apply at the lowest system volume step.

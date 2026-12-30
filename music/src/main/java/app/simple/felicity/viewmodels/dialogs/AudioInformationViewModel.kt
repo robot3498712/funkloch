@@ -41,7 +41,7 @@ class AudioInformationViewModel @AssistedInject constructor(
 
     private fun loadInfo() {
         viewModelScope.launch(Dispatchers.IO) {
-            val hasEmbeddedArt = checkEmbeddedArt(audio.uri)
+            val hasEmbeddedArt = !audio.uri.contains(".subsonic/song/") && checkEmbeddedArt(audio.uri)
             val hasLrc = lrcRepository.lrcFileExists(audio.uri)
 
             val list = buildList {

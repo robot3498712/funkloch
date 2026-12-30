@@ -3,19 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    <title>Felicity</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+    <title>Funkloch</title>
     <!-- Apply theme before first paint to avoid a flash of wrong colors. -->
     <script>
-        (function(){var t=localStorage.getItem("felicity_theme");if(t)document.documentElement.setAttribute("data-theme",t);})();
+        (function(){var t=localStorage.getItem("funkloch_theme");if(t)document.documentElement.setAttribute("data-theme",t);})();
     </script>
     <link href="theme.css" rel="stylesheet">
     <link href="layout.css" rel="stylesheet">
     <link href="content.css" rel="stylesheet">
     <link href="player-bar.css" rel="stylesheet">
     <link href="overlays.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <link rel="icon" href="/app-icon" type="image/svg+xml">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <path id="i-dark_mode" fill="none" d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/>
+    <path id="i-light_mode" fill="none" d="M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>
+    <path id="i-hourglass_empty" fill="none" d="M6 3h12v4l-5 5 5 5v4H6v-4l5-5-5-5Z"/>
+    <path id="i-home" fill="none" d="M3 11l9-8 9 8v10h-6v-7H9v7H3Z"/>
+    <path id="i-arrow_back_ios_new" fill="none" d="M16 3l-9 9 9 9"/>
+    <path id="i-search" fill="none" d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/>
+    <path id="i-grid_view" fill="none" d="M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z"/>
+    <path id="i-view_list" fill="none" d="M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12"/>
+    <path id="i-close" fill="none" d="M5 5l14 14M5 19L19 5"/>
+    <path id="i-music_note" fill="none" d="M14 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0V3l6 2v3l-6-2"/>
+    <path id="i-skip_previous" fill="currentColor" d="M5 5v14M19 5L8 12l11 7Z"/>
+    <path id="i-skip_next" fill="currentColor" d="M19 5v14M5 5l11 7-11 7Z"/>
+    <path id="i-play_arrow" fill="currentColor" d="M6 4l13 8-13 8Z"/>
+    <path id="i-pause" fill="currentColor" d="M6 5h4v14H6ZM14 5h4v14h-4Z"/>
+    <path id="i-volume_down" fill="none" d="M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6"/>
+    <path id="i-volume_up" fill="none" d="M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6M19 5q6 7 0 14"/>
+    <path id="i-volume_off" fill="none" d="M3 9h4l5-5v16l-5-5H3ZM16 10l5 5m0-5-5 5"/>
+    <path id="i-queue_music" fill="none" d="M3 5h11M3 10h11M3 15h5M17 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0V8l4 2"/>
+    <path id="i-delete_outline" fill="none" d="M4 6h16M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7"/>
+    <path id="i-album" fill="none" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>
+    <path id="i-person" fill="none" d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21q0-7 8-7t8 7Z"/>
+    <path id="i-piano" fill="none" d="M3 4h18v16H3ZM9 4v16m6 0V4M8 5v8h2V5m4 0v8h2V5"/>
+    <path id="i-music_off" fill="none" d="M14 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0V3l6 2M3 3l18 18"/>
+    <path id="i-person_off" fill="none" d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21q0-7 8-7t8 7ZM2 2l20 20"/>
+    <path id="i-chevron_right" fill="none" d="M9 5l7 7-7 7"/>
+</defs></svg>
 
 <!--
     Root layout: two side-by-side columns.
@@ -38,17 +66,17 @@
             <div class="screen active" id="screenDashboard">
                 <div class="dash-header">
                     <div class="dash-header-left">
-                        <img alt="Felicity" class="app-icon" onerror="this.style.display='none'"
+                        <img alt="Funkloch" class="app-icon" onerror="this.style.display='none'"
                              src="/app-icon">
-                        <span class="brand-name">Felicity</span>
+                        <span class="brand-name">Funkloch</span>
                     </div>
                     <button class="icon-btn" id="themeToggle" title="Toggle light / dark">
-                        <span class="material-icons-round" id="themeIcon">dark_mode</span>
+                        <svg aria-hidden="true" class="icon" id="themeIcon" viewBox="0 0 24 24"><use href="#i-dark_mode"/></svg>
                     </button>
                 </div>
                 <div class="screen-body" id="dashboardBody">
                     <div class="empty-state">
-                        <span class="material-icons-round empty-icon">hourglass_empty</span>
+                        <svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-hourglass_empty"/></svg>
                         <p class="empty-title">Loading library…</p>
                     </div>
                 </div>
@@ -62,26 +90,26 @@
                 <div class="lib-header">
                     <!-- Home button takes you back to the dashboard. -->
                     <button class="icon-btn" id="homeBtn" title="Back to Home">
-                        <span class="material-icons-round">home</span>
+                        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-home"/></svg>
                     </button>
                 <button class="back-btn hidden" id="backBtn">
-                    <span class="material-icons-round">arrow_back_ios_new</span>
+                    <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-arrow_back_ios_new"/></svg>
                     <span id="backLabel">Back</span>
                 </button>
                 <span class="section-title" id="sectionTitle">Songs</span>
                 <span class="item-count" id="itemCount"></span>
                     <div class="search-bar">
-                        <span class="material-icons-round">search</span>
+                        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-search"/></svg>
                         <input autocomplete="off" id="searchInput" placeholder="Search…"
                                type="text">
                     </div>
                     <button class="icon-btn" id="viewToggle" title="Switch to grid view">
-                        <span class="material-icons-round" id="viewToggleIcon">grid_view</span>
+                        <svg aria-hidden="true" class="icon" id="viewToggleIcon" viewBox="0 0 24 24"><use href="#i-grid_view"/></svg>
                     </button>
                 </div>
                 <div class="screen-body" id="contentBody">
                     <div class="empty-state">
-                        <span class="material-icons-round empty-icon">hourglass_empty</span>
+                        <svg aria-hidden="true" class="icon empty-icon" viewBox="0 0 24 24"><use href="#i-hourglass_empty"/></svg>
                         <p class="empty-title">Loading…</p>
                     </div>
                 </div>
@@ -103,11 +131,11 @@
             <div class="player-pane-top">
                 <span class="player-pane-label">Now Playing</span>
                 <button class="icon-btn" id="playerCloseBtn" title="Close player">
-                    <span class="material-icons-round">close</span>
+                    <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-close"/></svg>
                 </button>
             </div>
             <div class="player-art-wrap">
-                <span class="material-icons-round player-art-ph">music_note</span>
+                <svg aria-hidden="true" class="icon player-art-ph" viewBox="0 0 24 24"><use href="#i-music_note"/></svg>
                 <img alt="" class="player-art" id="playerArt">
             </div>
             <div class="player-meta">
@@ -125,20 +153,20 @@
                 <span id="remaining">0:00</span>
             </div>
             <div class="player-controls">
-                <button class="ctrl-btn" id="prevBtn">
-                    <span class="material-icons-round">skip_previous</span>
+                <button class="ctrl-btn" id="prevBtn" aria-label="Previous track">
+                    <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-skip_previous"/></svg>
                 </button>
-                <button class="ctrl-btn play-btn" id="playBtn">
-                    <span class="material-icons-round" id="playIcon">play_arrow</span>
+                <button class="ctrl-btn play-btn" id="playBtn" aria-label="Play or pause">
+                    <svg aria-hidden="true" class="icon" id="playIcon" viewBox="0 0 24 24"><use href="#i-play_arrow"/></svg>
                 </button>
-                <button class="ctrl-btn" id="nextBtn">
-                    <span class="material-icons-round">skip_next</span>
+                <button class="ctrl-btn" id="nextBtn" aria-label="Next track">
+                    <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-skip_next"/></svg>
                 </button>
             </div>
             <div class="player-vol-row">
-                <span class="material-icons-round vol-icon" id="volIcon">volume_down</span>
+                <svg aria-hidden="true" class="icon vol-icon" id="volIcon" viewBox="0 0 24 24"><use href="#i-volume_down"/></svg>
                 <input class="vol-slider-h" id="volBar" max="100" min="0" type="range" value="100">
-                <span class="material-icons-round vol-icon">volume_up</span>
+                <svg aria-hidden="true" class="icon vol-icon" viewBox="0 0 24 24"><use href="#i-volume_up"/></svg>
             </div>
         </div>
     </aside>
@@ -151,22 +179,22 @@
     slide the player back in without having to hunt for it.
 -->
 <button class="player-fab hidden" id="playerFab" title="Now Playing">
-    <span class="material-icons-round">queue_music</span>
+    <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-queue_music"/></svg>
 </button>
 
 <!-- Right-click context menu for song rows. -->
 <div class="ctx-menu glass hidden" id="ctxMenu">
     <button class="ctx-item" id="ctxPlay">
-        <span class="material-icons-round">play_arrow</span>
+        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-play_arrow"/></svg>
         <span>Play</span>
     </button>
     <button class="ctx-item" id="ctxAddQueue">
-        <span class="material-icons-round">queue_music</span>
+        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-queue_music"/></svg>
         <span>Add to Queue</span>
     </button>
     <div class="ctx-sep"></div>
     <button class="ctx-item ctx-danger" id="ctxDelete">
-        <span class="material-icons-round">delete_outline</span>
+        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#i-delete_outline"/></svg>
         <span>Delete</span>
     </button>
 </div>

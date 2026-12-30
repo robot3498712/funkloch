@@ -1,5 +1,6 @@
 package app.simple.felicity.glide.audiocover
 
+import app.simple.felicity.repository.subsonic.SongUri
 import android.content.Context
 import android.graphics.Bitmap
 import app.simple.felicity.repository.models.Audio
@@ -18,7 +19,8 @@ import com.bumptech.glide.signature.ObjectKey
  */
 class AudioCoverLoader(private val context: Context) : ModelLoader<Audio, Bitmap> {
     override fun buildLoadData(audio: Audio, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap> {
-        return ModelLoader.LoadData(ObjectKey(audio), AudioCoverFetcher(context, audio))
+        return ModelLoader.LoadData(ObjectKey(SongUri.parse(audio.uri, context.packageName)
+                ?.let { it.server + "/cover/" + it.cover } ?: audio), AudioCoverFetcher(context, audio))
     }
 
     fun getResourceFetcher(model: Audio): DataFetcher<Bitmap> {

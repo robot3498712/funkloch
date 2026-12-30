@@ -1,5 +1,5 @@
 /*
- * overlays.css — Felicity Web Player
+ * overlays.css — Funkloch Web Player
  *
  * Floating UI elements that appear on top of everything:
  * the right-click context menu and toast notifications.
@@ -48,12 +48,12 @@
 }
 
 .ctx-item:hover { background: var(--hover); }
-.ctx-item .material-icons-round { font-size: 18px !important; color: var(--text-2); }
-.ctx-item:hover .material-icons-round { color: var(--accent); }
+.ctx-item .icon { font-size: 18px !important; color: var(--text-2); }
+.ctx-item:hover .icon { color: var(--accent); }
 
 .ctx-danger { color: var(--danger); }
 .ctx-danger:hover { background: var(--danger-bg); }
-.ctx-danger .material-icons-round { color: var(--danger) !important; }
+.ctx-danger .icon { color: var(--danger) !important; }
 
 .ctx-sep {
     height: 1px;

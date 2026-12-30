@@ -157,7 +157,7 @@
     <string name="setup">Setup</string>
     <string name="shadow_effect_summary">Toggle shadow effects on some icons and album arts throughout the app.</string>
     <string name="rounded_corners">Rounded Corners</string>
-    <string name="desc_data_collect">Felicity does not collect any data.</string>
+    <string name="desc_data_collect">Funkloch does not collect any data.</string>
     <string name="desc_setup">Before moving ahead it is recommended to perform the necessary actions to make sure all the features of the app work.</string>
     <string name="required">Required</string>
     <string name="granted">Granted</string>
@@ -165,9 +165,9 @@
     <string name="post_notifications">Post Notifications</string>
     <string name="desc_post_notifications">Required to show media player and other necessary notifications.</string>
     <string name="storage_folder_access">Storage Folder Access</string>
-    <string name="desc_storage_folder_access">Tap to pick the music folder(s) you want Felicity to scan. You can add more folders later from Library settings. No broad storage permission is required, only the folders you choose.</string>
+    <string name="desc_storage_folder_access">Tap to pick the music folder(s) you want Funkloch to scan. You can add more folders later from Library settings. No broad storage permission is required, only the folders you choose.</string>
     <string name="read_media_audio">Read Media Audio</string>
-    <string name="desc_read_media_audio">Allows Felicity to read audio files from MediaStore.</string>
+    <string name="desc_read_media_audio">Allows Funkloch to read audio files from MediaStore.</string>
     <string name="no_folders_granted">No folders added yet. Tap above to pick a music folder.</string>
     <string name="start_app_now">Start App Now</string>
     <string name="audio">Audio</string>
@@ -182,7 +182,7 @@
     <string name="delete_audio_summary">%1$s will be permanently deleted from storage.</string>
     <string name="gapless_playback">Gapless Playback</string>
     <string name="gapless_playback_summary">Play audio files gaplessly.</string>
-    <string name="high_resolution_output_summary">"Enable Hi-Res (32bit Float) mode instead of standard 16bit mode. Supported device is required otherwise the quality may drop instead of improving."</string>
+    <string name="high_resolution_output_summary">Hi-Res only helps with sources above 16 bits, such as 24-bit FLAC. It offers no benefit for MP3 or Opus.</string>
     <string name="audio_information">Audio Information</string>
     <string name="playback_info">Playback Info</string>
     <string name="played">Played</string>
@@ -306,14 +306,18 @@
     <string name="tape_saturation">Tape Saturation</string>
     <string name="pitch">Pitch</string>
     <string name="playback_speed">Speed</string>
-    <string name="auto_replay_gain">Auto Replay Gain</string>
-    <string name="auto_replay_gain_summary">Automatically apply the gain value embedded in each track\'s ReplayGain tags when a new song starts playing. The Replay Gain knob in the equalizer still works on top of this.</string>
+    <string name="auto_replay_gain">Even out volume</string>
+    <string name="estimated_gain">%1$s (estimated)</string>
+    <string name="auto_replay_gain_summary">Plays songs about equally loud. Songs without loudness information are measured on this phone in the background.</string>
+    <string name="loudness_progress">%1$d of %2$d songs measured.</string>
+    <string name="measured_gain">%1$s (measured)</string>
+    <string name="live_gain">%1$s (live)</string>
     <string name="replay_gain_mode">Replay Gain Mode</string>
-    <string name="replay_gain_mode_summary">Choose whether to use the per-track gain tag or the album-wide gain tag.</string>
+    <string name="replay_gain_mode_summary">Track – Makes songs about equally loud. Best on the go. Album – Preserves loudness differences within an album.</string>
     <string name="replay_gain_track">Track</string>
-    <string name="replay_gain_track_summary">Use the gain value embedded in each track\'s ReplayGain tags.</string>
+    <string name="replay_gain_track_summary">Makes songs about equally loud. Best on the go.</string>
     <string name="replay_gain_album">Album</string>
-    <string name="replay_gain_album_summary">Use the gain value embedded in each track\'s album-wide ReplayGain tags.</string>
+    <string name="replay_gain_album_summary">Preserves loudness differences within an album.</string>
     <string name="reverb">Reverb</string>
     <string name="reverb_mix">Mix</string>
     <string name="reverb_fade">Fade</string>
@@ -400,26 +404,8 @@
     <string name="about">About</string>
     <string name="about_desc">General information and version details.</string>
     <string name="version">Version</string>
-    <string name="socials">Socials</string>
-    <string name="telegram_channel_summary">Join app\'s Telegram Channel for all app related updates.</string>
-    <string name="enter_license_key">Enter License Key</string>
-    <string name="enter_license_key_summary">Enter license key purchased from Gumroad here.</string>
-    <string name="purchase">Purchase</string>
-    <string name="purchase_desc">Purchase and activate the full version of the app.</string>
-    <string name="verify">Verify</string>
-    <string name="verifying_license">Verifying License</string>
-    <string name="trial">Trial</string>
-    <string name="trial_period_summary">%1$d days remaining in the trial period.</string>
 
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">Trial Expired</string>
-    <string name="trial_expired_message">Your free trial period has ended. Purchase the full version to continue enjoying Felicity without interruption.</string>
-    <string name="grace_period_expired_message">All grace launches have been used. Please purchase the app to continue listening.</string>
-    <string name="purchase_now">Purchase Now</string>
-    <string name="purchase_later">I\'ll Purchase Later</string>
-    <string name="grace_launches_used">%1$d of %2$d grace launches consumed.</string>
 
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">Simple and flat player UI suitable for most normal users.</string>
     <string name="faded_ui_desc">Faded album art with immersive ambience, best used in dark modes.</string>
     <string name="sync_adjust_desc">Adjusting sync here will update the timestamps in the lyrics file itself.</string>
@@ -443,7 +429,6 @@
 
     <string name="stroke_around_miniplayer_summary">Add a dark line around the miniplayer boundary to help with visibility.</string>
     <string name="darker_miniplayer_shadow_summary">Replace the system elevation shadow with a softer, accent-colored glow drawn directly onto the canvas.</string>
-    <string name="support_development_summary">Purchase app\'s license key from Gumroad.</string>
 
     <!-- Equalizer Presets -->
     <string name="save_preset">Save Preset</string>
@@ -465,7 +450,6 @@
     <string name="dividers_summary">Add divider lines in the lists.</string>
     <string name="like_icon">Like Icon</string>
     <string name="like_icon_summary">Replace the heart icon for favorites with a thumbs up icon in the app.</string>
-    <string name="trial_period">Trial Period</string>
     <string name="cache">Cache</string>
     <string name="clear_image_cache">Clear Image Cache</string>
     <string name="clear_image_cache_summary">Clear all image caches created by the app. Cache will be recreated, use this option only if you are seeing wrong album arts for songs.</string>
@@ -537,9 +521,6 @@
     <string name="no_bookmarks">No bookmarks yet</string>
     <string name="bookmark_too_close">A bookmark already exists nearby</string>
     <string name="bookmark_at">Bookmark at %1$s</string>
-    <string name="play_store_foss_purchase_info">The FOSS version of this app does not support Google Play purchases. To make a purchase, please install the version available on the Google Play Store.</string>
-    <string name="playstore_link">Play Store Link</string>
-    <string name="playstore_link_summary">Open the app\'s Play Store page.</string>
     <string name="disable_equalizer">Disable Equalizer</string>
     <string name="enable_equalizer">Enable Equalizer</string>
     <string name="show_lyrics_summary">Show single line lyrics on player screen.</string>
@@ -607,8 +588,6 @@
     <string name="crossfade_manual_skips_summary">Apply crossfade when manually skipping to next or previous tracks.</string>
     <string name="crossfade_duration">Crossfade Duration</string>
     <string name="crossfade_duration_summary">Duration to fade between tracks during playback transitions.</string>
-    <string name="felicity_inure_bundle">Felicity &amp; Inure Bundle</string>
-    <string name="felicity_inure_bundle_summary">Get 20% discount on purchasing Felicity &amp; Inure together.</string>
     <string name="drag_lock">Drag Lock</string>
     <string name="add_band">Add Band</string>
     <string name="total_duration">Total Duration</string>
@@ -655,4 +634,59 @@
     <string name="score_item_mono_downmix">Mono downmix</string>
     <string name="score_item_balance">Balance</string>
     <string name="score_item_tape_saturation">Tape saturation</string>
+    <string name="subsonic">Subsonic</string>
+    <string name="subsonic_settings">Subsonic server settings</string>
+    <string name="scrobbling">Scrobbling</string>
+    <string name="scrobbling_summary">Report plays to a ListenBrainz-compatible server</string>
+    <string name="scrobbling_enable">Enable scrobbling</string>
+    <string name="scrobbling_token">User token</string>
+    <string name="scrobbling_waiting">Waiting plays: %1$d</string>
+    <string name="scrobbling_bad_token">Token rejected.</string>
+    <string name="scrobbling_rejected">Token rejected. Sending paused until you save settings again.</string>
+    <string name="scrobbling_address">The server does not accept plays at this address. Check the URL.</string>
+    <string name="scrobbling_storage">Could not read or save scrobbling data.</string>
+    <string name="scrobbling_saved">Scrobbling settings saved.</string>
+    <string name="scrobbling_unknown">Could not verify the token.</string>
+    <string name="scrobbling_invalid">Enter an HTTPS server URL and a valid token. HTTP is allowed only on loopback.</string>
+    <string name="scrobbling_transfer">Allow waiting plays to be sent with the new server</string>
+    <string name="scrobbling_confirm">Settings unchanged. Confirm the change above and save again, or restore the previous server.</string>
+    <string name="subsonic_url">Server URL</string>
+    <string name="subsonic_user">Username</string>
+    <string name="subsonic_password">Password</string>
+    <string name="subsonic_test">Test connection</string>
+    <string name="subsonic_connected">Connection successful</string>
+    <string name="subsonic_saved">Server saved</string>
+    <string name="subsonic_http">HTTP is unencrypted. Use it only on a trusted network.</string>
+    <string name="subsonic_quality">Original quality</string>
+    <string name="subsonic_quality_wifi">Streaming on Wi-Fi</string>
+    <string name="subsonic_quality_mobile">Streaming on mobile data</string>
+    <string name="subsonic_quality_downloads">Downloads</string>
+    <string name="subsonic_quality_hint">Unticked: smaller files, converted by the server\'s profile for this app. Applies from the next track or download. Existing downloads stay as they are.</string>
+    <string name="subsonic_search">Search music, y:90s or g:Rock</string>
+    <string name="subsonic_newest">Newest</string>
+    <string name="subsonic_random">Random</string>
+    <string name="subsonic_frequent">Frequent</string>
+    <string name="subsonic_starred">Starred</string>
+    <string name="subsonic_star">☆ Star</string>
+    <string name="subsonic_unstar">★ Starred</string>
+    <string name="subsonic_az">A–Z</string>
+    <string name="subsonic_genre">By genre</string>
+    <string name="subsonic_radio">Radio</string>
+    <string name="subsonic_podcasts">Podcasts</string>
+    <string name="subsonic_search_episodes">Search episodes</string>
+    <string name="subsonic_played">Played</string>
+    <string name="subsonic_unplayed">Unplayed</string>
+    <string name="subsonic_partial">Resume at %1$s</string>
+    <string name="subsonic_radio_artist">Internet radio</string>
+    <string name="subsonic_year">By year or decade</string>
+    <string name="subsonic_year_hint">1979, 1975–1985 or 90s</string>
+    <string name="subsonic_download">Download</string>
+    <string name="subsonic_remove">Remove download</string>
+    <string name="subsonic_empty">No results</string>
+    <string name="subsonic_retry">Retry</string>
+    <string name="subsonic_more">Load more</string>
+    <string name="subsonic_error">Could not complete the request</string>
+    <string name="subsonic_menu">More actions</string>
+    <string name="subsonic_permission">Allow local network access to connect to this server.</string>
+    <string name="playback_connection_failed">Could not connect to the player. Please try again.</string>
 </resources>

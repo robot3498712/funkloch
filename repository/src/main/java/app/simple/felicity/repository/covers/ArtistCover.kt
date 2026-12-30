@@ -88,7 +88,7 @@ object ArtistCover {
             }
         }
 
-        return BaseCoverLoader.loadEmptyAudioCover()
+        return BaseCoverLoader.loadEmptyAudioCover(context)
     }
 
     /**

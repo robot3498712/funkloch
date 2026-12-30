@@ -5,18 +5,17 @@
     android:layout_height="wrap_content"
     android:padding="@dimen/padding_15">
 
-    <app.simple.felicity.decorations.theme.ThemeIcon
+    <ImageView
         android:id="@+id/ivFelicityMainHeader"
         android:layout_width="75dp"
         android:layout_height="75dp"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
-        android:src="@drawable/ic_felicity"
+        android:src="@drawable/ic_felicity_full_art"
         android:transitionName="felicity_main_header"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:tintType="accent" />
+        app:layout_constraintTop_toTopOf="parent" />
 
     <app.simple.felicity.decorations.typeface.TypeFaceTextView
         android:layout_width="0dp"

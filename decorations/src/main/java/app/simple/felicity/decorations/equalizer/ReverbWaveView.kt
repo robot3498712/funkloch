@@ -445,7 +445,12 @@ class ReverbWaveView @JvmOverloads constructor(
     private var startDragY = 0f
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private val controlTouch = app.simple.felicity.decorations.ControlTouch(this)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+            controlTouch.dispatch(event, false, ::handleControlTouch)
+
+    private fun handleControlTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent.requestDisallowInterceptTouchEvent(true)

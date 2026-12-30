@@ -289,13 +289,15 @@ class NativeDspAudioProcessor(
          * audio that the intercept branch already processed.
          */
         if (!active || isBypassedForDirectOutput) {
-            outputBuffer = inputBuffer
+            outputBuffer = inputBuffer.slice().order(inputBuffer.order())
+            inputBuffer.position(inputBuffer.limit())
             return
         }
 
         val dsp = dspProcessor
         if (dsp == null || !dsp.isReady) {
-            outputBuffer = inputBuffer
+            outputBuffer = inputBuffer.slice().order(inputBuffer.order())
+            inputBuffer.position(inputBuffer.limit())
             return
         }
 
@@ -305,7 +307,8 @@ class NativeDspAudioProcessor(
         val numSamples = remaining / bps
 
         if (numSamples == 0) {
-            outputBuffer = inputBuffer
+            outputBuffer = inputBuffer.slice().order(inputBuffer.order())
+            inputBuffer.position(inputBuffer.limit())
             return
         }
 

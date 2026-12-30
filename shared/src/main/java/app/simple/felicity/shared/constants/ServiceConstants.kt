@@ -4,7 +4,7 @@ import android.media.MediaPlayer
 
 object ServiceConstants {
 
-    private const val APP_PACKAGE_NAME = "app.simple.felicity"
+    private const val APP_PACKAGE_NAME = "io.github.robot3498712.funkloch"
 
     const val ACTION_CANCEL = "$APP_PACKAGE_NAME.cancel"
 

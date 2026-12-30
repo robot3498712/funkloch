@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * playback.js — Felicity Web Player
+ * playback.js — Funkloch Web Player
  *
  * Audio playback engine: starting a song, the waveform canvas seekbar,
  * syncing the right-side player pane, and all playback controls.
@@ -138,7 +138,7 @@ function playSong(song, ctx) {
     playerArt.src         = artUrl;
 
     seekBar.disabled = false;
-    document.title   = song.title || song.name || "Felicity";
+    document.title   = song.title || song.name || "Funkloch";
 
     buildWaveformBars(song.id);
 
@@ -166,8 +166,8 @@ playerArt.addEventListener("error", () => { playerArt.style.opacity = "0"; });
 
 /* ==================== Audio Events ==================== */
 
-audioEl.addEventListener("play",  () => { playIcon.textContent = "pause"; });
-audioEl.addEventListener("pause", () => { playIcon.textContent = "play_arrow"; });
+audioEl.addEventListener("play",  () => { setIcon(playIcon, "pause"); });
+audioEl.addEventListener("pause", () => { setIcon(playIcon, "play_arrow"); });
 
 audioEl.addEventListener("timeupdate", () => {
     if (!seeking && audioEl.duration && isFinite(audioEl.duration)) {
@@ -230,9 +230,9 @@ seekBar.addEventListener("change", () => {
  * @param {number} vol  Volume from 0 to 1.
  */
 function updateVolIcon(vol) {
-    if      (vol === 0)  volIcon.textContent = "volume_off";
-    else if (vol < 0.4)  volIcon.textContent = "volume_down";
-    else                 volIcon.textContent = "volume_up";
+    if      (vol === 0)  setIcon(volIcon, "volume_off");
+    else if (vol < 0.4)  setIcon(volIcon, "volume_down");
+    else                 setIcon(volIcon, "volume_up");
 }
 
 volBar.addEventListener("input", () => {

@@ -148,7 +148,7 @@
     <string name="setup">Kurulum</string>
     <string name="shadow_effect_summary">Uygulama genelinde bazı simgeler ve albüm kapaklarındaki gölge efektlerini açın/kapatın.</string>
     <string name="rounded_corners">Yuvarlatılmış Köşeler</string>
-    <string name="desc_data_collect">Felicity hiçbir veri toplamaz.</string>
+    <string name="desc_data_collect">Funkloch hiçbir veri toplamaz.</string>
     <string name="desc_setup">İlerlemeden önce uygulamanın tüm özelliklerinin çalıştığından emin olmak için gerekli işlemleri yapmanız önerilir.</string>
     <string name="required">Gerekli</string>
     <string name="granted">İzin Verildi</string>
@@ -156,9 +156,9 @@
     <string name="post_notifications">Bildirim Gönder</string>
     <string name="desc_post_notifications">Medya oynatıcıyı ve diğer gerekli bildirimleri göstermek için gereklidir.</string>
     <string name="storage_folder_access">Depolama Klasörü Erişimi</string>
-    <string name="desc_storage_folder_access">Felicity\'nin taramasını istediğiniz müzik klasör(ler)ini seçmek için dokunun. Kitaplık ayarlarından daha sonra başka klasörler ekleyebilirsiniz. Geniş depolama izni gerekmez, yalnızca seçtiğiniz klasörlere erişilir.</string>
+    <string name="desc_storage_folder_access">Funkloch\'nin taramasını istediğiniz müzik klasör(ler)ini seçmek için dokunun. Kitaplık ayarlarından daha sonra başka klasörler ekleyebilirsiniz. Geniş depolama izni gerekmez, yalnızca seçtiğiniz klasörlere erişilir.</string>
     <string name="read_media_audio">Medya Seslerini Oku</string>
-    <string name="desc_read_media_audio">Felicity\'nin MediaStore\'dan ses dosyalarını okumasını sağlar.</string>
+    <string name="desc_read_media_audio">Funkloch\'nin MediaStore\'dan ses dosyalarını okumasını sağlar.</string>
     <string name="no_folders_granted">Henüz klasör eklenmedi. Müzik klasörü seçmek için yukarıya dokunun.</string>
     <string name="start_app_now">Uygulamayı Şimdi Başlat</string>
     <string name="audio">Ses</string>
@@ -173,7 +173,7 @@
     <string name="delete_audio_summary">%1$s depolama alanından kalıcı olarak silinecek.</string>
     <string name="gapless_playback">Boşluksuz Oynatma</string>
     <string name="gapless_playback_summary">Ses dosyalarını aralarında boşluk olmadan oynatın.</string>
-    <string name="high_resolution_output_summary">"Standart 16 bit modu yerine Hi-Res (32 bit Float) modunu etkinleştirin. Desteklenen bir cihaz gereklidir, aksi takdirde kalite iyileşmek yerine düşebilir."</string>
+    <string name="high_resolution_output_summary">Hi-Res yalnızca 24 bit FLAC gibi 16 bit üzeri kaynaklarda faydalıdır. MP3 veya Opus için fayda sağlamaz.</string>
     <string name="audio_information">Ses Bilgisi</string>
     <string name="playback_info">Oynatma Bilgisi</string>
     <string name="played">Çalındı</string>
@@ -263,14 +263,18 @@
     <string name="pitch">Perde</string>
     <string name="playback_speed">Hız</string>
     <string name="replay_gain">Tekrar Çalma Kazancı</string>
-    <string name="auto_replay_gain">Otomatik Replay Gain</string>
-    <string name="auto_replay_gain_summary">Yeni bir şarkı çalmaya başladığında her parçanın ReplayGain etiketlerine gömülü kazanç değerini otomatik olarak uygulayın. Ekolayzırdaki Replay Gain düğmesi bunun üzerinde çalışmaya devam eder.</string>
+    <string name="auto_replay_gain">Ses düzeyini eşitle</string>
+    <string name="estimated_gain">%1$s (tahmini)</string>
+    <string name="auto_replay_gain_summary">Şarkıları yaklaşık aynı yükseklikte çalar. Ses yüksekliği bilgisi olmayan şarkılar bu telefonda arka planda ölçülür.</string>
+    <string name="loudness_progress">%2$d şarkıdan %1$d tanesi ölçüldü.</string>
+    <string name="measured_gain">%1$s (ölçüldü)</string>
+    <string name="live_gain">%1$s (canlı)</string>
     <string name="replay_gain_mode">Replay Gain Modu</string>
-    <string name="replay_gain_mode_summary">Parça başına kazanç etiketi mi yoksa albüm çapında kazanç etiketi mi kullanılacağını seçin.</string>
+    <string name="replay_gain_mode_summary">Parça – Parçaları yaklaşık aynı ses düzeyinde çalar. Yolda idealdir. Albüm – Albüm içindeki ses düzeyi farklarını korur.</string>
     <string name="replay_gain_track">Parça</string>
-    <string name="replay_gain_track_summary">Her parçanın ReplayGain etiketlerine gömülü kazanç değerini kullanın.</string>
+    <string name="replay_gain_track_summary">Parçaları yaklaşık aynı ses düzeyinde çalar. Yolda idealdir.</string>
     <string name="replay_gain_album">Albüm</string>
-    <string name="replay_gain_album_summary">Her parçanın albüm çapındaki ReplayGain etiketlerine gömülü kazanç değerini kullanın.</string>
+    <string name="replay_gain_album_summary">Albüm içindeki ses düzeyi farklarını korur.</string>
     <string name="reverb">Yankı</string>
     <string name="reverb_mix">Karışım</string>
     <string name="reverb_fade">Solma</string>
@@ -349,24 +353,6 @@
     <string name="about">Hakkında</string>
     <string name="about_desc">Genel bilgiler ve sürüm ayrıntıları.</string>
     <string name="version">Sürüm</string>
-    <string name="socials">Sosyal Ağlar</string>
-    <string name="telegram_channel_summary">Uygulamayla ilgili tüm güncellemeler için uygulamanın Telegram Kanalına katılın.</string>
-    <string name="enter_license_key">Lisans Anahtarını Girin</string>
-    <string name="enter_license_key_summary">Gumroad\'dan satın alınan lisans anahtarını buraya girin.</string>
-    <string name="purchase">Satın Al</string>
-    <string name="purchase_desc">Uygulamanın tam sürümünü satın alın ve etkinleştirin.</string>
-    <string name="verify">Doğrula</string>
-    <string name="verifying_license">Lisans Doğrulanıyor</string>
-    <string name="trial">Deneme</string>
-    <string name="trial_period_summary">Deneme süresinin bitmesine %1$d gün kaldı.</string>
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">Deneme Süresi Sona Erdi</string>
-    <string name="trial_expired_message">Ücretsiz deneme süreniz sona erdi. Felicity\'nin keyfini kesintisiz çıkarmaya devam etmek için tam sürümü satın alın.</string>
-    <string name="grace_period_expired_message">Tüm ek başlatma hakları kullanıldı. Dinlemeye devam etmek için lütfen uygulamayı satın alın.</string>
-    <string name="purchase_now">Şimdi Satın Al</string>
-    <string name="purchase_later">Daha Sonra Satın Alacağım</string>
-    <string name="grace_launches_used">%2$d ek başlatma hakkından %1$d kadarı kullanıldı.</string>
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">Çoğu normal kullanıcı için uygun, basit ve düz oynatıcı arayüzü.</string>
     <string name="faded_ui_desc">Sürükleyici ambiyansa sahip soluk albüm kapağı, en iyi karanlık modlarda kullanılır.</string>
     <string name="sync_adjust_desc">Senkronizasyonu buradan ayarlamak, LRC dosyasındaki zaman damgalarını güncelleyecektir.</string>
@@ -388,7 +374,6 @@
     <string name="server_unknown_ip">bilinmeyen-ip</string>
     <string name="stroke_around_miniplayer_summary">Görünürlüğe yardımcı olması için mini oynatıcı sınırının etrafına koyu bir çizgi ekleyin.</string>
     <string name="darker_miniplayer_shadow_summary">Sistem yükseltme gölgesini doğrudan tuval üzerine çizilmiş daha yumuşak, vurgu renkli bir parlamayla değiştirin.</string>
-    <string name="support_development_summary">Gumroad\'dan uygulamanın lisans anahtarını satın alın.</string>
     <!-- Equalizer Presets -->
     <string name="save_preset">Ön Ayarı Kaydet</string>
     <string name="preset_name_hint">Ön ayar adı…</string>
@@ -408,7 +393,6 @@
     <string name="dividers_summary">Listelere ayırıcı çizgiler ekleyin.</string>
     <string name="like_icon">Beğeni Simgesi</string>
     <string name="like_icon_summary">Uygulamadaki favoriler için olan kalp simgesini başparmak yukarı (beğeni) simgesiyle değiştirin.</string>
-    <string name="trial_period">Deneme Süresi</string>
     <string name="cache">Önbellek</string>
     <string name="clear_image_cache">Görüntü Önbelleğini Temizle</string>
     <string name="clear_image_cache_summary">Uygulama tarafından oluşturulan tüm görüntü önbelleklerini temizleyin. Önbellek yeniden oluşturulacaktır, bu seçeneği yalnızca şarkılar için yanlış albüm kapakları görüyorsanız kullanın.</string>
@@ -464,9 +448,6 @@
     <string name="no_bookmarks">Henüz yer işareti yok</string>
     <string name="bookmark_too_close">Yakında zaten bir yer işareti var</string>
     <string name="bookmark_at">%1$s konumunda yer işareti</string>
-    <string name="play_store_foss_purchase_info">Bu uygulamanın FOSS sürümü Google Play satın alımlarını desteklemez. Satın alma işlemi yapmak için lütfen Google Play Store\'da bulunan sürümü yükleyin.</string>
-    <string name="playstore_link">Play Store Bağlantısı</string>
-    <string name="playstore_link_summary">Uygulamanın Play Store sayfasını açın.</string>
     <string name="disable_equalizer">Ekolayzırı Devre Dışı Bırak</string>
     <string name="enable_equalizer">Ekolayzırı Etkinleştir</string>
     <string name="show_lyrics_summary">Oynatıcı ekranında tek satır sözleri göster.</string>

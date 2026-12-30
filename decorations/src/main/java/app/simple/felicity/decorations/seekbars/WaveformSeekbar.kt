@@ -1341,7 +1341,12 @@ class WaveformSeekbar @JvmOverloads constructor(
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private val controlTouch = app.simple.felicity.decorations.ControlTouch(this)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+            controlTouch.dispatch(event, true, ::handleControlTouch)
+
+    private fun handleControlTouch(event: MotionEvent): Boolean {
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1357,7 +1362,6 @@ class WaveformSeekbar @JvmOverloads constructor(
                     zoomProgress = if (layoutMode == LAYOUT_MODE_FULL) 1f else 0f
                 }
 
-                parent?.requestDisallowInterceptTouchEvent(true)
                 isDragging = true
                 dragStartX = event.x
                 dragStartProgressMs = animatedProgressMs
@@ -1383,6 +1387,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 if (isDragging) {
                     velocityTracker?.addMovement(event)
 
@@ -1433,6 +1438,13 @@ class WaveformSeekbar @JvmOverloads constructor(
                     isDragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
 
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        animateLabelVisibility(true)
+                        animateSeekLine(false)
+                        invalidate()
+                        return true
+                    }
+
                     // Decide if this was a tap (finger barely moved) before resetting anything.
                     // A tap fires the bar listener with the tapped timestamp so the fragment can
                     // show a context menu without triggering a seek.
@@ -1457,6 +1469,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                     animateLabelVisibility(true)
                     animateSeekLine(false)
 
+                    if (isTap && isFullyInFullLayout()) dragCurrentProgressMs = xToMs(event.x)
                     progressMs = dragCurrentProgressMs
                     animatedProgressMs = dragCurrentProgressMs
 

@@ -384,7 +384,7 @@ class MusicBrainzRepository @Inject constructor(
 
     private fun get(url: String): String? {
         return try {
-            val request = Request.Builder().url(url).header("User-Agent", AppConstants.MUSIC_BRAINZ_USER_AGENT).build()
+            val request = Request.Builder().url(url).header("User-Agent", AppConstants.HTTP_USER_AGENT).build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) response.body.string()
                 else {

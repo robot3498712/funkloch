@@ -13,10 +13,12 @@ import android.os.StrictMode
 import android.util.Log
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.scale
 import androidx.core.os.ConfigurationCompat
@@ -25,6 +27,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.simple.felicity.R
+import app.simple.felicity.activities.CrashReporterActivity
 import app.simple.felicity.core.constants.ThemeConstants
 import app.simple.felicity.core.singletons.AppOrientation
 import app.simple.felicity.databinding.DialogSureBinding
@@ -32,16 +36,13 @@ import app.simple.felicity.decorations.popups.SimpleDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.services.FelicityPlayerService
-import app.simple.felicity.manager.SharedPreferences.registerEncryptedSharedPreferencesListener
 import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
-import app.simple.felicity.manager.SharedPreferences.unregisterEncryptedSharedPreferencesListener
 import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
 import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.AppearancePreferences
 import app.simple.felicity.preferences.BehaviourPreferences
 import app.simple.felicity.preferences.ConfigurationPreferences
 import app.simple.felicity.preferences.ShufflePreferences
-import app.simple.felicity.preferences.TrialPreferences
 import app.simple.felicity.repository.covers.AudioCover
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.AlbumArtColors
@@ -61,9 +62,7 @@ import app.simple.felicity.theme.themes.dark.DarkTheme
 import app.simple.felicity.theme.themes.light.AlbumArtLight
 import app.simple.felicity.theme.themes.light.LightTheme
 import app.simple.felicity.theme.tools.MonetPalette
-import app.simple.felicity.utils.DateUtils.toDate
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -76,6 +75,9 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
 
     protected var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private val pendingActions = mutableListOf<(MediaController) -> Unit>()
+    private val reconnect: (() -> Unit) -> Unit = { action -> ensureServiceRunning { action() } }
+    private var restoring = false
     private lateinit var content: FrameLayout
 
     private var predictiveBackCallback: OnBackInvokedCallback? = null
@@ -93,9 +95,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
          * in a singleton to keep the preferences alive and can be accessed globally
          */
         FelicitySharedPreferences.init(newBase!!)
-        FelicitySharedPreferences.initEncrypted(newBase)
         registerSharedPreferenceChangeListener()
-        registerEncryptedSharedPreferencesListener()
 
         super.attachBaseContext(
                 /* newBase = */ ContextUtils.updateLocale(baseContext = newBase,
@@ -116,20 +116,16 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         initTheme()
         content.setBackgroundColor(ThemeManager.theme.viewGroupTheme.backgroundColor)
 
-        initMediaController()
+        // The crash screen opens on top of MainActivity; a second controller would replace and later release its one.
+        if (this !is CrashReporterActivity) {
+            MediaPlaybackManager.reconnect = reconnect
+            initMediaController()
+        }
         setStrictModePolicy()
         enableNotchArea()
         makeAppFullScreen()
         applyPredictiveBackGesture()
         observeSongChangesForPalette()
-
-
-
-        if (TrialPreferences.isFirstLaunchDateSet().not()) { // Only set once, on the very first launch
-            val firstInstallTime = packageManager.getPackageInfo(packageName, 0).firstInstallTime
-            TrialPreferences.setFirstLaunchDate(firstInstallTime)
-            Log.d(TAG, "First install time set as trial start date: ${firstInstallTime.toDate()}")
-        }
 
         /**
          * Keeps the instance of current locale of the app
@@ -167,39 +163,47 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
 
     @OptIn(UnstableApi::class)
     private fun initMediaController() {
+        if (this is CrashReporterActivity || controllerFuture != null || isDestroyed || isFinishing) return
         val sessionToken =
             SessionToken(this,
                          ComponentName(this, FelicityPlayerService::class.java))
 
-        controllerFuture =
-            MediaController.Builder(this, sessionToken).buildAsync()
+        val future = MediaController.Builder(this, sessionToken).buildAsync()
+        controllerFuture = future
 
         val listener = Runnable {
-            Log.d(TAG, "MediaController created successfully")
+            if (controllerFuture !== future) return@Runnable
+            controllerFuture = null
             // The future can complete while the activity is being torn down; get()
             // may yield null or the controller may already be released. Never use !!.
             val controller = try {
-                controllerFuture?.get()
+                future.get()
             } catch (e: Exception) {
                 Log.w(TAG, "MediaController future failed", e)
                 null
             }
-            if (controller == null || isFinishing || isDestroyed) {
+            if (controller == null || !controller.isConnected || isFinishing || isDestroyed) {
+                if (pendingActions.isNotEmpty() && !isFinishing && !isDestroyed) {
+                    Toast.makeText(this, R.string.playback_connection_failed, Toast.LENGTH_SHORT).show()
+                }
+                pendingActions.clear()
                 controller?.release()
                 return@Runnable
             }
             mediaController = controller
+            restoring = true
             MediaPlaybackManager.setMediaController(controller)
+            MediaPlaybackManager.restoring = true
 
             // Watch for a disconnection so we can restart the service the moment the
             // user tries to interact with the player again — no stale controller left behind.
             controller.addListener(serviceDisconnectListener)
 
-            restoreLastSongStateFromDatabase()
+            restoreLastSongStateFromDatabase(controller)
             generateAlbumArtPalette()
         }
 
-        controllerFuture?.addListener(listener, MoreExecutors.directExecutor())
+        future.addListener(listener, ContextCompat.getMainExecutor(this))
     }
 
     /**
@@ -212,7 +216,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
             if (mediaController?.isConnected == false) {
                 Log.w(TAG, "MediaController disconnected — service likely died. Clearing stale reference.")
-                MediaPlaybackManager.clearMediaController()
+                if (MediaPlaybackManager.reconnect === reconnect) MediaPlaybackManager.clearMediaController()
                 mediaController = null
             }
         }
@@ -226,23 +230,29 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
      * app — it guarantees the service is alive before the command lands.
      */
     fun ensureServiceRunning(onReady: (MediaController) -> Unit) {
-        val current = mediaController
-        if (current != null && current.isConnected) {
-            onReady(current)
-            return
+        lifecycleScope.launch(Dispatchers.Main.immediate) {
+            if (this@BaseActivity is CrashReporterActivity || isFinishing || isDestroyed) return@launch
+            val current = mediaController
+            if (current != null && current.isConnected && !restoring) {
+                MediaPlaybackManager.setMediaController(current)
+                onReady(current)
+            } else {
+                pendingActions.add(onReady)
+                if (current?.isConnected != true) initMediaController()
+            }
         }
-
-        Log.d(TAG, "Service not connected — restarting FelicityPlayerService…")
-        initMediaController()
-
-        // Attach a one-shot callback that fires once the fresh controller is ready.
-        controllerFuture?.addListener(Runnable {
-            val fresh = controllerFuture?.get() ?: return@Runnable
-            onReady(fresh)
-        }, MoreExecutors.directExecutor())
     }
 
-    private fun restoreLastSongStateFromDatabase() {
+    private fun finishRestore(controller: MediaController) {
+        if (controller !== mediaController || MediaPlaybackManager.reconnect !== reconnect) return
+        restoring = false
+        MediaPlaybackManager.restoring = false
+        val actions = pendingActions.toList()
+        pendingActions.clear()
+        actions.forEach { ensureServiceRunning(it) }
+    }
+
+    private fun restoreLastSongStateFromDatabase(controller: MediaController) {
         // If the controller already has media items loaded (e.g. after a rotation where the
         // service kept running), skip the DB restore entirely to avoid re-preparing the player
         // which causes the brief audio freeze.
@@ -251,10 +261,14 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
             // Re-sync MediaPlaybackManager's in-memory queue with what the service has
             val currentIndex = mediaController?.currentMediaItemIndex ?: 0
             MediaPlaybackManager.notifyCurrentPosition(currentIndex)
+            finishRestore(controller)
             onStateReady()
             return
         }
 
+        val revision = MediaPlaybackManager.queueRevision
+        fun canRestore() = controller === mediaController && controller.isConnected && controller.mediaItemCount == 0 &&
+                MediaPlaybackManager.reconnect === reconnect && MediaPlaybackManager.queueRevision == revision
         lifecycleScope.launch(Dispatchers.Default) {
             try {
                 val audioDatabase = AudioDatabase.getInstance(applicationContext)
@@ -265,6 +279,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
 
                 if (!lastSongs.isNullOrEmpty() && playbackState != null) {
                     withContext(Dispatchers.Main) {
+                        if (!canRestore()) return@withContext
                         /*
                          * Prefer a hash-based lookup so the index stays correct even when
                          * cascade deletions shifted queue positions.
@@ -280,6 +295,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
                          *     this case, so reset to 0 rather than pointing at a random song.
                          */
                         val restoredIndex = when {
+                            lastSongs.getOrNull(playbackState.index)?.hash == playbackState.currentHash -> playbackState.index
                             playbackState.currentHash == 0L -> {
                                 playbackState.index.coerceIn(0, lastSongs.size - 1)
                             }
@@ -311,6 +327,14 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
                         Log.d(TAG, "Playback state restored successfully (shuffle=${playbackState.shuffle}, queue=${playbackState.activeQueueId})")
                         onStateReady()
                     }
+                } else if (playbackState != null) {
+                    withContext(Dispatchers.Main) {
+                        if (canRestore()) {
+                            MediaPlaybackManager.setActiveQueueId(playbackState.activeQueueId)
+                            MediaPlaybackManager.setSongs(emptyList(), isRestore = true)
+                            onStateReady()
+                        }
+                    }
                 } else {
                     // No saved queue (e.g. first-ever launch) – the DB may be empty because the
                     // scan hasn't finished yet. Observe the Flow and set the queue as soon as the
@@ -322,7 +346,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
                             // first { } suspends until Room emits a non-empty list, then cancels.
                             val firstSongs = dao.getAllAudio().first { it.isNotEmpty() }
                             withContext(Dispatchers.Main) {
-                                if (MediaPlaybackManager.getSongs().isEmpty()) {
+                                if (canRestore() && MediaPlaybackManager.getSongs().isEmpty()) {
                                     MediaPlaybackManager.setSongs(
                                             audios = firstSongs,
                                             position = 0,
@@ -347,6 +371,8 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
             } catch (e: Exception) {
                 Log.e(TAG, "Unexpected error restoring playback state", e)
                 e.printStackTrace()
+            } finally {
+                withContext(Dispatchers.Main.immediate) { finishRestore(controller) }
             }
         }
     }
@@ -724,24 +750,19 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
     override fun onDestroy() {
         super.onDestroy()
         unregisterSharedPreferenceChangeListener()
-        unregisterEncryptedSharedPreferencesListener()
         ThemeManager.removeListener(this)
 
-        // Skip releasing the MediaController on configuration changes (e.g. rotation).
-        // The service keeps playing; tearing down and rebuilding the controller causes
-        // a brief audio freeze because setMediaItems + prepare() is called again on reconnect.
-        if (!isChangingConfigurations) {
-            MediaPlaybackManager.stopSeekPositionUpdates()
-            try {
-                mediaController?.let {
-                    MediaPlaybackManager.clearMediaController()
-                    it.release()
-                }
-                controllerFuture?.let { MediaController.releaseFuture(it) }
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to release MediaController future", e)
-            }
+        if (MediaPlaybackManager.reconnect === reconnect) {
+            MediaPlaybackManager.reconnect = null
+            MediaPlaybackManager.restoring = false
+            if (!isChangingConfigurations) MediaPlaybackManager.clearMediaController()
         }
+        pendingActions.clear()
+        val future = controllerFuture
+        controllerFuture = null
+        future?.let { MediaController.releaseFuture(it) }
+        mediaController?.removeListener(serviceDisconnectListener)
+        if (!isChangingConfigurations) mediaController?.release()
 
 
     }

@@ -1,5 +1,8 @@
 package app.simple.felicity.extensions.fragments
 
+import app.simple.felicity.engine.audio.LoudnessScanner
+import app.simple.felicity.ui.preferences.sub.ScrobblingSettings
+import app.simple.felicity.ui.preferences.sub.SubsonicSettings
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -1220,15 +1223,13 @@ abstract class BasePreferenceFragment : MediaFragment() {
 
         val replayGainHeader = Preference(type = PreferenceType.SUB_HEADER, title = R.string.replay_gain)
 
-        /**
-         * Master switch for tag-based ReplayGain. When turned on, the player reads the
-         * REPLAYGAIN_TRACK_GAIN or REPLAYGAIN_ALBUM_GAIN tag from each file and applies
-         * the encoded gain automatically every time a new track starts. The manual preamp
-         * knob on the equalizer screen still works on top of this.
-         */
+        /** Evens out loudness from tags, or from what the app measured itself. */
         val autoReplayGainToggle = Preference(
                 title = R.string.auto_replay_gain,
-                summary = R.string.auto_replay_gain_summary,
+                summary = LoudnessScanner.progress.let { (done, all) ->
+                    getString(R.string.auto_replay_gain_summary) +
+                            if (all > 0) " " + getString(R.string.loudness_progress, done, all) else ""
+                },
                 icon = R.drawable.ic_volume_up,
                 type = PreferenceType.SWITCH,
                 onPreferenceAction = { view, _ ->
@@ -1580,6 +1581,24 @@ abstract class BasePreferenceFragment : MediaFragment() {
         )
 
         preferences.add(folders)
+        preferences.add(Preference(
+                title = R.string.subsonic,
+                summary = R.string.subsonic_settings,
+                icon = R.drawable.ic_cloud,
+                type = PreferenceType.PANEL,
+                onPreferenceAction = { _, _ ->
+                    openFragment(SubsonicSettings(), "SubsonicSettings")
+                }
+        ))
+        preferences.add(Preference(
+                title = R.string.scrobbling,
+                summary = R.string.scrobbling_summary,
+                icon = R.drawable.ic_headset,
+                type = PreferenceType.PANEL,
+                onPreferenceAction = { _, _ ->
+                    openFragment(ScrobblingSettings(), "ScrobblingSettings")
+                }
+        ))
         preferences.add(scanLibrary)
         preferences.add(refreshLibrary)
         preferences.add(scannerOnResumeToggle)
@@ -1722,26 +1741,24 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 type = PreferenceType.INFO
         )
 
-        val socials = Preference(
-                title = R.string.socials,
-                type = PreferenceType.SUB_HEADER
-        )
-
-        val telegram = Preference(
-                title = R.string.telegram_channel,
-                summary = R.string.telegram_channel_summary,
-                icon = R.drawable.ic_telegram,
+        fun link(title: Int, url: String) = Preference(
+                title = title,
+                summary = url,
+                icon = R.drawable.ic_link,
                 type = PreferenceType.LINK,
-                onPreferenceAction = { view, callback ->
-                    val intent = Intent(Intent.ACTION_VIEW, "https://t.me/felicity_music_player".toUri())
-                    startActivity(intent)
-                }
+                onPreferenceAction = { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
         )
 
         preferences.add(appHeader)
         preferences.add(appVersion)
-        preferences.add(socials)
-        preferences.add(telegram)
+        preferences.add(link(R.string.fork_credit, "https://github.com/Hamza417/Felicity"))
+        preferences.add(Preference(
+                title = R.string.fork_license,
+                summary = "AGPL-3.0",
+                icon = -1,
+                type = PreferenceType.INFO
+        ))
+        preferences.add(link(R.string.fork_source, "https://github.com/robot3498712/funkloch"))
 
         return preferences
     }

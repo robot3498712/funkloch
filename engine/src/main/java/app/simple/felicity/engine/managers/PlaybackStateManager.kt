@@ -9,8 +9,6 @@ import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.PlaybackQueueEntry
 import app.simple.felicity.repository.models.PlaybackState
 import app.simple.felicity.repository.models.SavedQueueEntry
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Manages persistence and restoration of playback state across five independent
@@ -70,30 +68,15 @@ object PlaybackStateManager {
             context: Context,
             logTag: String = TAG,
             seekOverride: Long? = null,
-            positionOverride: Int? = null
+            positionOverride: Int? = null,
+            periodic: Boolean = false
     ): Boolean {
-        // Always persist the original (unshuffled) queue so we can restore and optionally
-        // re-shuffle on the next launch rather than saving an already-shuffled order.
+        // Restore reuses the active order verbatim, including an already shuffled queue.
+        if (MediaPlaybackManager.isSwitchingQueue || MediaPlaybackManager.restoring) return false
         val songs = MediaPlaybackManager.getSongs()
-        if (songs.isEmpty()) {
-            Log.w(logTag, "Songs list is empty, skipping state save")
-            return false
-        }
-
-        var seek = 0L
-        var position = 0
-
-        withContext(Dispatchers.Main.immediate) {
-            seek = seekOverride ?: MediaPlaybackManager.getSeekPosition()
-            // When shuffle is on the active queue is shuffled, but the index we want to
-            // restore is the one matching the current song inside the ORIGINAL queue.
-            val currentSong = MediaPlaybackManager.getCurrentSong()
-            position = positionOverride ?: if (currentSong != null) {
-                songs.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
-            } else {
-                MediaPlaybackManager.getCurrentSongPosition()
-            }
-        }
+        if (songs.isEmpty() && MediaPlaybackManager.queueRevision == 0L) return false
+        val seek = if (songs.isEmpty()) 0L else seekOverride ?: MediaPlaybackManager.getSeekPosition()
+        val position = if (songs.isEmpty()) 0 else positionOverride ?: MediaPlaybackManager.getCurrentSongPosition()
 
         return try {
             val audioDatabase = AudioDatabase.getInstance(context)
@@ -105,7 +88,8 @@ object PlaybackStateManager {
                     position = seek,
                     shuffle = ShufflePreferences.isShuffleEnabled(),
                     repeat = 0,
-                    activeQueueId = activeQueueId
+                    activeQueueId = activeQueueId,
+                    periodic = periodic
             )
             Log.d(
                     logTag, "Playback state saved: position=$position, seek=$seek, " +
@@ -122,8 +106,7 @@ object PlaybackStateManager {
     /**
      * Persists the given queue and scalar playback state to the database.
      *
-     * <p>The previous queue rows are deleted and replaced atomically so there are never
-     * stale slots from a prior session. The queue is also archived into its matching
+     * <p>Changed queue membership is replaced atomically. The queue is also archived into its matching
      * {@code saved_queue} slot so queue-switching always sees the latest state.</p>
      *
      * @param db            The open [AudioDatabase] instance.
@@ -141,9 +124,9 @@ object PlaybackStateManager {
             position: Long,
             shuffle: Boolean,
             repeat: Int,
-            activeQueueId: Int = 0
+            activeQueueId: Int = 0,
+            periodic: Boolean = false
     ) {
-        if (queueHash.isEmpty()) return
 
         val currentHash = queueHash.getOrElse(index) { 0L }
 
@@ -157,27 +140,25 @@ object PlaybackStateManager {
                 activeQueueId = activeQueueId
         )
 
-        val entries = queueHash.mapIndexed { pos, hash ->
-            PlaybackQueueEntry(queuePos = pos, audioHash = hash)
-        }
-
         db.withTransaction {
-            db.playbackQueueDao().clear()
-            db.playbackQueueDao().insertAll(entries)
+            // Compare actual rows so a library deletion cannot invalidate a cached match.
+            val queue = db.playbackQueueDao()
+            val stored = queue.getQueue()
+            if (stored.size != queueHash.size || stored.indices.any {
+                    stored[it].queuePos != it || stored[it].audioHash != queueHash[it]
+                }) {
+                queue.clear()
+                queue.insertAll(queueHash.mapIndexed { pos, hash -> PlaybackQueueEntry(pos, hash) })
+            }
             db.playbackStateDao().save(state)
-            
-            // Mirror the queue into the saved_queue archive so queue-switching always
-            // has an up-to-date copy of the active slot, including the current playback
-            // position so we can resume at the right song later.
-            saveQueueToSlot(db, activeQueueId, queueHash, index, position)
+            saveQueueToSlot(db, activeQueueId, queueHash, index, position, periodic)
         }
     }
 
     /**
      * Archives a queue into the {@code saved_queue} table under the given slot ID.
      *
-     * <p>Any previous contents for this slot are cleared first so the archive
-     * never contains stale remnants from an older version of the same queue.</p>
+     * <p>Unchanged membership only needs a position checkpoint outside periodic saves.</p>
      *
      * <p>The current [position] (song index) and [seek] (milliseconds into that
      * song) are stored on every row so the restore position survives even when
@@ -195,25 +176,34 @@ object PlaybackStateManager {
             queueId: Int,
             queueHash: List<Long>,
             position: Int = 0,
-            seek: Long = 0L
+            seek: Long = 0L,
+            periodic: Boolean = false
     ) {
-        if (queueHash.isEmpty()) return
         val timestamp = System.currentTimeMillis()
-
-        val entries = queueHash.mapIndexed { pos, hash ->
-            SavedQueueEntry(
-                    queueId = queueId,
-                    queuePos = pos,
-                    audioHash = hash,
-                    lastPosition = position,
-                    lastSeek = seek,
-                    lastUsed = timestamp
-            )
-        }
-
         db.withTransaction {
-            db.savedQueueDao().clear(queueId)
-            db.savedQueueDao().insertAll(entries)
+            val dao = db.savedQueueDao()
+            val stored = dao.getQueue(queueId)
+            if (stored.size == queueHash.size && stored.indices.all {
+                    stored[it].queuePos == it && stored[it].audioHash == queueHash[it]
+                }) {
+                if (!periodic && stored.isNotEmpty() &&
+                        (stored.first().lastPosition != position || stored.first().lastSeek != seek)) {
+                    dao.updatePosition(queueId, position, seek, timestamp)
+                }
+                return@withTransaction
+            }
+            val entries = queueHash.mapIndexed { pos, hash ->
+                SavedQueueEntry(
+                        queueId = queueId,
+                        queuePos = pos,
+                        audioHash = hash,
+                        lastPosition = position,
+                        lastSeek = seek,
+                        lastUsed = timestamp
+                )
+            }
+            dao.clear(queueId)
+            if (entries.isNotEmpty()) dao.insertAll(entries)
         }
     }
 
@@ -293,37 +283,11 @@ object PlaybackStateManager {
         val firstEntry = db.savedQueueDao().getQueue(targetQueueId).firstOrNull()
         val restoredPosition = firstEntry?.lastPosition ?: 0
         val restoredSeek = firstEntry?.lastSeek ?: 0L
-
-        // Step 3: Update the active queue ID in playback_state so the correct
-        //         slot is restored on the next cold launch.
-        val currentState = fetchPlaybackState(db)
-        if (currentState != null) {
-            db.playbackStateDao().save(currentState.copy(activeQueueId = targetQueueId))
-        } else {
-            // No state row exists yet — create a minimal one with just the queue ID.
-            db.playbackStateDao().save(
-                    PlaybackState(activeQueueId = targetQueueId, updatedAt = System.currentTimeMillis())
-            )
-        }
-
-        if (targetSongs.isNullOrEmpty()) {
-            Log.d(TAG, "switchToQueue: queue $targetQueueId is empty, returning empty list")
-            return QueueSwitchResult(emptyList(), 0, 0L)
-        }
-
-        // Clamp the restored position to the valid range — cascade-deleted songs
-        // may have shrunk the queue since the last save.
-        val clampedPosition = restoredPosition.coerceIn(0, (targetSongs.size - 1).coerceAtLeast(0))
-
-        // Write the loaded queue into playback_queue so every other part of the
-        // app that reads from there (BaseActivity restore, widget, etc.) sees it.
-        val entries = targetSongs.mapIndexed { pos, audio ->
-            PlaybackQueueEntry(queuePos = pos, audioHash = audio.hash)
-        }
-        db.withTransaction {
-            db.playbackQueueDao().clear()
-            db.playbackQueueDao().insertAll(entries)
-        }
+        val clampedPosition = restoredPosition.coerceIn(0, (targetSongs.orEmpty().size - 1).coerceAtLeast(0))
+        val seek = if (targetSongs.isNullOrEmpty()) 0L else restoredSeek
+        savePlaybackState(db, targetSongs.orEmpty().map { it.hash }, clampedPosition, seek,
+                ShufflePreferences.isShuffleEnabled(), 0, targetQueueId)
+        if (targetSongs.isNullOrEmpty()) return QueueSwitchResult(emptyList(), 0, 0L)
 
         Log.d(
                 TAG, "switchToQueue: switched from queue $currentQueueId to $targetQueueId " +

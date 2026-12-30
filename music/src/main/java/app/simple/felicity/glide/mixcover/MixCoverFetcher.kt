@@ -3,12 +3,14 @@ package app.simple.felicity.glide.mixcover
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.graphics.scale
 import app.simple.felicity.repository.covers.AudioCover
 import app.simple.felicity.viewmodels.panels.MixesViewModel.Mix
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.data.DataFetcher
 import java.io.FileNotFoundException
+import kotlin.math.abs
 import kotlin.random.Random
 
 class MixCoverFetcher internal constructor(
@@ -27,33 +29,27 @@ class MixCoverFetcher internal constructor(
                 throw FileNotFoundException("No songs in mix to generate cover.")
             }
 
-            // Load individual song covers synchronously using the standard audio cover pipeline.
-            val bitmaps = mix.songs.take(numImages).mapNotNull { audio ->
-                try {
-                    AudioCover.load(context, audio)?.let { rawBitmap ->
-                        // Downscale raw bitmaps so they don't consume too much memory when compositing
-                        val scale = maxOf(width / 2f / rawBitmap.width, height / 2f / rawBitmap.height)
-
-                        if (scale < 1f) {
-                            val scaled = Bitmap.createScaledBitmap(rawBitmap, (rawBitmap.width * scale).toInt(), (rawBitmap.height * scale).toInt(), true)
-
-                            if (scaled != rawBitmap) {
-                                rawBitmap.recycle()
-                            }
-
-                            scaled
-                        } else {
-                            rawBitmap
-                        }
-                    }
+            // One slice per different cover: songs of one album share theirs, and songs
+            // without a cover are left out instead of filling a slice with the placeholder.
+            val bitmaps = mutableListOf<Bitmap>()
+            val seen = mutableListOf<IntArray>()
+            for (audio in mix.songs.distinctBy { it.album ?: it.uri }.take(MAX_TRIES)) {
+                if (bitmaps.size == numImages) break
+                val raw = try {
+                    AudioCover.load(context, audio, placeholder = false)
                 } catch (_: Exception) {
                     null
+                } ?: continue
+                val look = thumbprint(raw)
+                if (seen.any { sameLook(it, look) }) {
+                    raw.recycle()
+                    continue
                 }
+                seen += look
+                bitmaps += downscale(raw)
             }
 
-            if (bitmaps.isEmpty()) {
-                throw FileNotFoundException("Could not load any audio covers for mix.")
-            }
+            if (bitmaps.isEmpty()) throw FileNotFoundException("No song in this mix has a cover.")
 
             val collage = MixCoverGenerator.createDynamicCollage(bitmaps, width, height)
 
@@ -67,6 +63,32 @@ class MixCoverFetcher internal constructor(
             Log.e(TAG, "Error generating mix collage", e)
             callback.onLoadFailed(e)
         }
+    }
+
+    /** Keeps the raw covers from taking up too much memory while compositing. */
+    private fun downscale(raw: Bitmap): Bitmap {
+        val scale = maxOf(width / 2f / raw.width, height / 2f / raw.height)
+        if (scale >= 1f) return raw
+        val scaled = raw.scale((raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1))
+        if (scaled != raw) raw.recycle()
+        return scaled
+    }
+
+    private fun thumbprint(bitmap: Bitmap): IntArray {
+        val small = bitmap.scale(THUMB, THUMB)
+        val pixels = IntArray(THUMB * THUMB)
+        small.getPixels(pixels, 0, THUMB, 0, 0, THUMB, THUMB)
+        if (small != bitmap) small.recycle()
+        return pixels
+    }
+
+    /** The same picture in another size or compression still counts as the same. */
+    private fun sameLook(a: IntArray, b: IntArray): Boolean {
+        var difference = 0
+        for (i in a.indices) for (shift in intArrayOf(0, 8, 16)) {
+            difference += abs((a[i] shr shift and 0xFF) - (b[i] shr shift and 0xFF))
+        }
+        return difference < a.size * 3 * 10
     }
 
     override fun cleanup() {
@@ -87,5 +109,7 @@ class MixCoverFetcher internal constructor(
 
     companion object {
         private const val TAG = "MixCoverFetcher"
+        private const val MAX_TRIES = 12
+        private const val THUMB = 8
     }
 }

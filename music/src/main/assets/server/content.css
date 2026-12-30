@@ -1,5 +1,5 @@
 /*
- * content.css — Felicity Web Player
+ * content.css — Funkloch Web Player
  *
  * Styles for everything that renders inside scrollable screen bodies:
  * the dashboard sections (stats, panels, carousels), song list rows,
@@ -61,7 +61,7 @@
     transition: background 0.15s, border-color 0.15s;
 }
 
-.dash-stat-chip .material-icons-round { font-size: 16px !important; color: var(--accent); }
+.dash-stat-chip .icon { font-size: 16px !important; color: var(--accent); }
 
 /* Section block inside the dashboard (title + content). */
 .dash-section { display: flex; flex-direction: column; gap: 12px; }
@@ -117,7 +117,7 @@
     flex-shrink: 0;
 }
 
-.panel-icon .material-icons-round { font-size: 22px !important; color: var(--accent); }
+.panel-icon .icon { font-size: 22px !important; color: var(--accent); }
 
 .panel-label {
     font-size: 11px;
@@ -495,7 +495,7 @@
     flex-shrink: 0;
 }
 
-.genre-icon-wrap .material-icons-round { font-size: 24px !important; }
+.genre-icon-wrap .icon { font-size: 24px !important; }
 
 /* Genre grid. */
 .genre-grid {
@@ -536,7 +536,7 @@
     flex-shrink: 0;
 }
 
-.genre-card-icon-wrap .material-icons-round { font-size: 26px !important; }
+.genre-card-icon-wrap .icon { font-size: 26px !important; }
 
 .genre-card-name {
     font-size: 13px;

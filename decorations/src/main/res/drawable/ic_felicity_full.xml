@@ -1,9 +1,20 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#231f20"
-        android:pathData="m12,1.82C6.38,1.82 1.82,6.38 1.82,12s4.56,10.18 10.18,10.18 10.18,-4.56 10.18,-10.18S17.62,1.82 12,1.82ZM11.94,3.5h0.06c4.29,0 7.92,3.21 8.43,7.46 0.05,0.41 -0.24,0.79 -0.65,0.84h-0.09c-0.38,0 -0.7,-0.28 -0.75,-0.66 -0.42,-3.5 -3.41,-6.14 -6.94,-6.14 -0.41,0 -0.78,-0.33 -0.78,-0.75s0.31,-0.75 0.72,-0.75ZM12,17.49c-3.03,0 -5.49,-2.46 -5.49,-5.49s2.46,-5.49 5.49,-5.49 5.49,2.46 5.49,5.49 -2.46,5.49 -5.49,5.49ZM20.27,13.95s-0.01,0.03 -0.01,0.04 0,0.01 -0.01,0.02h0.01c-0.09,0.34 -0.4,0.57 -0.73,0.57 -0.06,0 -0.12,0 -0.18,-0.02 -0.4,-0.1 -0.65,-0.5 -0.55,-0.91h0s0.01,-0.03 0.01,-0.04c0.08,-0.34 0.39,-0.58 0.73,-0.58 0.06,0 0.11,0.01 0.17,0.02 0.34,0.09 0.58,0.4 0.58,0.74 0,0.05 0,0.1 -0.02,0.16ZM12,9.71c-1.27,0 -2.29,1.02 -2.29,2.29s1.02,2.29 2.29,2.29 2.29,-1.02 2.29,-2.29 -1.02,-2.29 -2.29,-2.29Z" />
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group android:translateX="24.4" android:translateY="28.4">
+        <group android:scaleX="1.32" android:scaleY="1.32">
+            <path android:fillColor="#FFFFFF"
+                android:pathData="M-7,-20H5.6L5.2,-15.4H-6.6Z" />
+            <path android:fillColor="#FFFFFF"
+                android:pathData="M-6.4,-13.4H5C4.8,-7 5.4,-3 8,1C11,5.4 15,6.8 19.4,8.4C22.4,9.6 22.2,12.6 19.4,12.6H12C8,11.8 5.4,7 1.2,5.6C0,5.2 -1.2,5.4 -1.8,6.4L-2.8,12.6H-5.6L-6.6,3C-6.4,-1 -5,-4 -5.2,-7Z" />
+            <path android:fillColor="#FFFFFF"
+                android:pathData="M-7.6,14.6H22.6V17.8H-7.6Z" />
+            <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+                android:pathData="M-7.40,24.60a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM-3.70,24.60a2.10,2.10 0 1,0 4.20,0a2.10,2.10 0 1,0 -4.20,0Z" />
+            <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+                android:pathData="M11.00,24.60a5.80,5.80 0 1,0 11.60,0a5.80,5.80 0 1,0 -11.60,0ZM14.70,24.60a2.10,2.10 0 1,0 4.20,0a2.10,2.10 0 1,0 -4.20,0Z" />
+        </group>
+    </group>
 </vector>

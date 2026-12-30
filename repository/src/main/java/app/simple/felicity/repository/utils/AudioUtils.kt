@@ -63,6 +63,9 @@ object AudioUtils {
     private fun Audio.hasSidecar(context: Context, vararg extensions: String): Boolean {
         return try {
             val audioUri = uri ?: return false
+            if (audioUri.startsWith("content://" + context.packageName + ".subsonic/")) {
+                return extensions.any { java.io.File(context.filesDir, "subsonic-lyrics/$hash.$it").isFile }
+            }
             val parsed = audioUri.toUri()
             if (!DocumentsContract.isDocumentUri(context, parsed)) return false
 

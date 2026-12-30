@@ -481,7 +481,12 @@ class Lyrics : MediaFragment(), AddLyrics.Companion.OnLyricsCreatedListener {
             .dontTransform()
             .transform(*transformations.toTypedArray())
             .diskCacheStrategy(DiskCacheStrategy.ALL)
-            .error(R.drawable.ic_felicity)
+            .error(Glide.with(this)
+                    .asBitmap()
+                    .dontTransform()
+                    .transform(*transformations.toTypedArray())
+                    .load(R.drawable.funkloch_cover)
+                    .error(R.drawable.funkloch_cover))
             .dontAnimate()
             .into(object : CustomTarget<Bitmap>() {
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
@@ -500,7 +505,7 @@ class Lyrics : MediaFragment(), AddLyrics.Companion.OnLyricsCreatedListener {
                 }
 
                 override fun onLoadFailed(errorDrawable: Drawable?) {
-                    binding.coverFront.setImageResource(R.drawable.ic_felicity)
+                    binding.coverFront.setImageResource(R.drawable.funkloch_cover)
                 }
 
                 override fun onLoadCleared(placeholder: Drawable?) {}

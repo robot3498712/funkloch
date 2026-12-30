@@ -43,6 +43,7 @@ class FelicityPlayerServiceTest {
                 }
         )
         field("serviceScope").set(service, scope)
+        field("statsScope").set(service, scope)
     }
 
     @After
@@ -52,7 +53,10 @@ class FelicityPlayerServiceTest {
 
     @Test
     fun `direct save is skipped when no player is available`() {
-        invoke("savePlaybackStateToDatabase")
+        FelicityPlayerService::class.java
+            .getDeclaredMethod("savePlaybackStateToDatabase", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+            .invoke(service, false)
         shadowOf(Looper.getMainLooper()).idle()
 
         assertNoPlayerFailure()

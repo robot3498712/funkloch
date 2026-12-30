@@ -1,5 +1,6 @@
 package app.simple.felicity.engine.utils
 
+import app.simple.felicity.engine.managers.AudioPipelineManager
 import app.simple.felicity.preferences.PlayerPreferences
 import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Audio
@@ -33,6 +34,9 @@ object PcmInfoFormatter {
      *         or an empty string if no metadata is available.
      */
     fun formatPcmInfo(audio: Audio): String {
+        // The library metadata describes the original, not what the server is sending.
+        AudioPipelineManager.transcodeFlow.value?.takeIf { it.first == audio.id.toString() }?.let { return it.second }
+
         if (UserInterfacePreferences.isSimpleInterface()) {
             val parts = buildList(4) {
                 // Container / Codec (anchors the line, e.g. FLAC, MP3, AIFF, DSF)
@@ -96,6 +100,18 @@ object PcmInfoFormatter {
                 }
             }
         }
+    }
+
+    /** The codec of a stream when it is not the original's, which has the file extension [original]. */
+    fun transcodedCodec(mime: String?, original: String): String? {
+        val (codec, extensions) = when (mime) {
+            "audio/opus" -> "Opus" to setOf("opus", "ogg")
+            "audio/vorbis" -> "Vorbis" to setOf("ogg", "oga")
+            "audio/mpeg" -> "MP3" to setOf("mp3")
+            "audio/mp4a-latm" -> "AAC" to setOf("aac", "m4a", "m4b", "mp4")
+            else -> return null
+        }
+        return codec.takeIf { original.lowercase() !in extensions }
     }
 
     private fun Audio.qualityLabel(): String = when (audioQuality) {

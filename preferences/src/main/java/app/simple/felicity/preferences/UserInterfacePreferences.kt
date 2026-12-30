@@ -291,6 +291,8 @@ object UserInterfacePreferences {
     /** Preference key for toggling Recently Played panel visibility. */
     const val PANEL_VISIBLE_RECENTLY_PLAYED = "panel_visible_recently_played"
 
+    const val PANEL_VISIBLE_SUBSONIC = "panel_visible_subsonic"
+
     /** Preference key for toggling Most Played panel visibility. */
     const val PANEL_VISIBLE_MOST_PLAYED = "panel_visible_most_played"
 
@@ -322,6 +324,7 @@ object UserInterfacePreferences {
             PANEL_VISIBLE_PLAYING_QUEUE,
             PANEL_VISIBLE_RECENTLY_ADDED,
             PANEL_VISIBLE_RECENTLY_PLAYED,
+            PANEL_VISIBLE_SUBSONIC,
             PANEL_VISIBLE_MOST_PLAYED,
             PANEL_VISIBLE_FAVORITES,
             PANEL_VISIBLE_FOLDERS,

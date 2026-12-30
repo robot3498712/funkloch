@@ -67,6 +67,7 @@ class PanelVisibility : BasePreferenceFragment() {
         prefs.add(makePanelToggle(R.string.playing_queue, R.drawable.ic_queue, UserInterfacePreferences.PANEL_VISIBLE_PLAYING_QUEUE))
         prefs.add(makePanelToggle(R.string.recently_added, R.drawable.ic_recently_added, UserInterfacePreferences.PANEL_VISIBLE_RECENTLY_ADDED))
         prefs.add(makePanelToggle(R.string.recently_played, R.drawable.ic_history, UserInterfacePreferences.PANEL_VISIBLE_RECENTLY_PLAYED))
+        prefs.add(makePanelToggle(R.string.subsonic, R.drawable.ic_cloud, UserInterfacePreferences.PANEL_VISIBLE_SUBSONIC))
         prefs.add(makePanelToggle(R.string.most_played, R.drawable.ic_equalizer, UserInterfacePreferences.PANEL_VISIBLE_MOST_PLAYED))
         prefs.add(makePanelToggle(R.string.favorites, R.drawable.ic_favorite_filled, UserInterfacePreferences.PANEL_VISIBLE_FAVORITES))
 

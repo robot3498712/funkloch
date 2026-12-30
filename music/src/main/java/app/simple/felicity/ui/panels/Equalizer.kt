@@ -536,6 +536,8 @@ class Equalizer : MediaFragment() {
                 binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.BASS)
             }
 
+            override fun onUserInteractionCancel() = binding.speakerScreen.speakersRadar.setActiveAxis(null)
+
             override fun onUserInteractionEnd(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
@@ -569,6 +571,8 @@ class Equalizer : MediaFragment() {
             override fun onUserInteractionStart(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TREBLE)
             }
+
+            override fun onUserInteractionCancel() = binding.speakerScreen.speakersRadar.setActiveAxis(null)
 
             override fun onUserInteractionEnd(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(null)
@@ -627,6 +631,8 @@ class Equalizer : MediaFragment() {
                 binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.STEREO)
             }
 
+            override fun onUserInteractionCancel() = binding.speakerScreen.speakersRadar.setActiveAxis(null)
+
             override fun onUserInteractionEnd(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
@@ -655,6 +661,8 @@ class Equalizer : MediaFragment() {
             override fun onUserInteractionStart(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TAPE)
             }
+
+            override fun onUserInteractionCancel() = binding.speakerScreen.speakersRadar.setActiveAxis(null)
 
             override fun onUserInteractionEnd(value: Float) {
                 binding.speakerScreen.speakersRadar.setActiveAxis(null)
@@ -735,6 +743,8 @@ class Equalizer : MediaFragment() {
                 return if (mix < 0.005f) "Off" else "${"%.0f".format(mix * 100)}%"
             }
 
+            override fun onUserInteractionCancel() = binding.reverbScreen.reverbRadar.setActiveAxis(null)
+
             override fun onUserInteractionEnd(value: Float) {
                 binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
@@ -765,6 +775,8 @@ class Equalizer : MediaFragment() {
                     else -> "${"%.0f".format(decay * 100)}%"
                 }
             }
+
+            override fun onUserInteractionCancel() = binding.reverbScreen.reverbRadar.setActiveAxis(null)
 
             override fun onUserInteractionEnd(value: Float) {
                 binding.reverbScreen.reverbRadar.setActiveAxis(null)
@@ -797,6 +809,8 @@ class Equalizer : MediaFragment() {
                 }
             }
 
+            override fun onUserInteractionCancel() = binding.reverbScreen.reverbRadar.setActiveAxis(null)
+
             override fun onUserInteractionEnd(value: Float) {
                 binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
@@ -828,6 +842,8 @@ class Equalizer : MediaFragment() {
                     else -> "${"%.0f".format(damp * 100)}%"
                 }
             }
+
+            override fun onUserInteractionCancel() = binding.reverbScreen.reverbRadar.setActiveAxis(null)
 
             override fun onUserInteractionEnd(value: Float) {
                 binding.reverbScreen.reverbRadar.setActiveAxis(null)

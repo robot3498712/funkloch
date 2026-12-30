@@ -195,10 +195,11 @@ class PlayingQueue : BasePanelFragment() {
                     }
 
                     // If the user tapped a different song, play it and stop here.
-                    if (MediaPlaybackManager.getCurrentSong()?.id != clickedSong.id) {
+        if (MediaPlaybackManager.getCurrentSongPosition() != position) {
                         MediaPlaybackManager.updatePosition(position, forcePlay = true)
                         return
-                    }
+        }
+        MediaPlaybackManager.startPlayingIfPaused()
 
                     // If we reach this point, the user tapped the currently playing song.
                     // Decide where to navigate them.

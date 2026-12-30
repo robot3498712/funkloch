@@ -31,7 +31,7 @@ interface SongStatDao {
     @Query("""
         SELECT a.* FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.lastPlayed > 0
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.lastPlayed > 0
         ORDER BY ss.lastPlayed DESC
         LIMIT 50
     """)
@@ -43,7 +43,7 @@ interface SongStatDao {
     @Query("""
         SELECT a.* FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.playCount > 0
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.playCount > 0
         ORDER BY ss.playCount DESC
         LIMIT 50
     """)
@@ -77,7 +77,7 @@ interface SongStatDao {
                COALESCE(ss.lastSkipped, 0) AS lastSkipped
         FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.lastPlayed > 0
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.lastPlayed > 0
         ORDER BY ss.lastPlayed DESC
     """)
     fun getRecentlyPlayedWithStat(): Flow<List<AudioWithStat>>
@@ -102,7 +102,7 @@ interface SongStatDao {
                COALESCE(ss.lastSkipped, 0) AS lastSkipped
         FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.playCount > 1
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.playCount > 1
         ORDER BY ss.playCount DESC
     """)
     fun getMostPlayedWithStat(): Flow<List<AudioWithStat>>
@@ -113,7 +113,7 @@ interface SongStatDao {
     @Query("""
         SELECT a.* FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.skipCount > 0
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.skipCount > 0
         ORDER BY ss.skipCount DESC
     """)
     fun getMostSkippedAudio(): Flow<List<Audio>>
@@ -134,7 +134,7 @@ interface SongStatDao {
                COALESCE(ss.lastSkipped, 0) AS lastSkipped
         FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
-        WHERE a.is_available = 1 AND ss.skipCount > 0
+        WHERE (a.is_available = 1 OR a.uri LIKE 'content://%.subsonic/song/%') AND ss.skipCount > 0
         ORDER BY ss.skipCount DESC
     """)
     fun getMostSkippedWithStat(): Flow<List<AudioWithStat>>

@@ -1,5 +1,7 @@
 package app.simple.felicity.activities
 
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.subsonic.SubsonicStore
 import android.app.SearchManager
 import android.content.Intent
 import android.content.SharedPreferences
@@ -21,6 +23,8 @@ import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import app.simple.felicity.R
@@ -37,6 +41,7 @@ import app.simple.felicity.decorations.utils.PermissionUtils.isPostNotifications
 import app.simple.felicity.decorations.utils.PermissionUtils.isReadMediaAudioPermissionGranted
 import app.simple.felicity.decorations.utils.PermissionUtils.isSAFAccessGranted
 import app.simple.felicity.dialogs.app.VolumeKnob.Companion.showVolumeKnob
+import app.simple.felicity.dialogs.app.VolumeKnob.Companion.handleVolumeKey
 import app.simple.felicity.dialogs.playlists.AddMultipleToPlaylistDialog.Companion.showAddMultipleToPlaylistDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
@@ -50,8 +55,6 @@ import app.simple.felicity.interfaces.MiniPlayerPolicy
 import app.simple.felicity.managers.LyricsManager
 import app.simple.felicity.preferences.AudioPreferences
 import app.simple.felicity.preferences.LibraryPreferences
-import app.simple.felicity.preferences.ShufflePreferences
-import app.simple.felicity.preferences.TrialPreferences
 import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.constants.MediaConstants
 import app.simple.felicity.repository.database.instances.AudioDatabase
@@ -71,7 +74,6 @@ import app.simple.felicity.ui.home.Dashboard
 import app.simple.felicity.ui.home.SimpleHome
 import app.simple.felicity.ui.home.TiledHome
 import app.simple.felicity.ui.launcher.Setup
-import app.simple.felicity.ui.launcher.TrialExpired
 import app.simple.felicity.ui.panels.Selections
 import app.simple.felicity.ui.player.CarouselPlayer
 import app.simple.felicity.ui.player.PlayerFaded
@@ -185,7 +187,7 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
         }
 
         lifecycleScope.launch {
-            MediaPlaybackManager.songSeekPositionFlow.collect { position ->
+            MediaPlaybackManager.songSeekPositionFlow.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { position ->
                 // Skip external updates while the user is scrubbing to avoid
                 // the flow fighting the touch handler and causing jitter.
                 if (binding.miniPlayer.isSeeking) return@collect
@@ -381,23 +383,12 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
                 isPostNotificationsPermissionGranted() &&
                 isReadMediaAudioPermissionGranted()
 
-        when {
-            !allPermissionsGranted -> {
-                // Show Setup screen first to request permissions
-                supportFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, Setup.newInstance(), Setup.TAG)
-                    .commit()
-            }
-            TrialPreferences.isTrialExpired() -> {
-                // Trial has expired — show the paywall screen instead of home
-                supportFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, TrialExpired.newInstance(), TrialExpired.TAG)
-                    .commit()
-            }
-            else -> {
-                // All permissions granted and trial is still active, go directly to home
-                showHome()
-            }
+        if (allPermissionsGranted) {
+            showHome()
+        } else {
+            supportFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, Setup.newInstance(), Setup.TAG)
+                .commit()
         }
     }
 
@@ -541,6 +532,10 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
                 val db = AudioDatabase.getInstance(applicationContext)
                 songs.forEach { audio ->
                     runCatching {
+                        if (SongUri.parse(audio.uri, packageName) != null) {
+                            SubsonicStore.remove(applicationContext, audio)
+                            return@runCatching
+                        }
                         // Use DocumentsContract.deleteDocument for SAF content URIs.
                         DocumentsContract.deleteDocument(contentResolver, audio.uri.toUri())
                         db.audioDao()?.delete(audio)
@@ -574,7 +569,6 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
             .onDialogInflated { dialogBinding, dismiss, _ ->
                 dialogBinding.play.setOnClickListener {
                     MediaPlaybackManager.setSongs(selected, autoPlay = true)
-                    createSongHistoryDatabase(selected)
                     dismiss()
                 }
                 dialogBinding.deleteAll.setOnClickListener {
@@ -644,13 +638,11 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> {
-                showVolumeKnob()
-                true
-            }
-
-            KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                showVolumeKnob()
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                if (event != null && hasWindowFocus()) {
+                    handleVolumeKey(this, event)
+                    if (event.repeatCount == 0 && !supportFragmentManager.isStateSaved) showVolumeKnob()
+                }
                 true
             }
 
@@ -683,9 +675,6 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, key)
         when (key) {
-            TrialPreferences.HAS_LICENSE_KEY -> {
-
-            }
             AudioPreferences.IS_USB_DAC -> {
                 // If the user toggled the USB DAC preference, we need to re-check for a DAC
                 // and re-initialize the audio output path accordingly.
@@ -794,33 +783,6 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
 
     private fun TextView.setSelectedSongsSize(size: Int) {
         text = resources.getQuantityString(R.plurals.songs_selected, size, size)
-    }
-
-    private fun createSongHistoryDatabase(songs: List<Audio>) {
-        val seek = MediaPlaybackManager.getSeekPosition()
-        val shuffleEnabled = ShufflePreferences.isShuffleEnabled()
-
-        // Save the original (unshuffled) queue with the index pointing to the current song
-        // inside that original order, so a restore can re-apply shuffle from a clean starting point.
-        val queueToSave = MediaPlaybackManager.getOriginalQueue().takeIf { it.isNotEmpty() } ?: songs
-        val currentSong = MediaPlaybackManager.getCurrentSong()
-        val idx = if (currentSong != null) {
-            queueToSave.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
-        } else {
-            MediaPlaybackManager.getCurrentSongPosition()
-        }
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            val audioDatabase = AudioDatabase.getInstance(baseContext)
-            PlaybackStateManager.savePlaybackState(
-                    db = audioDatabase,
-                    queueHash = queueToSave.map { it.hash },
-                    index = idx,
-                    position = seek,
-                    shuffle = shuffleEnabled,
-                    repeat = 0
-            )
-        }
     }
 
     override fun onNewIntent(intent: Intent) {

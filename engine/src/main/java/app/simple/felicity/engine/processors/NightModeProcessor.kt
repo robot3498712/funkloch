@@ -169,7 +169,10 @@ class NightModeProcessor : BaseAudioProcessor() {
             // coerceIn(-1f, 1f) acts as a brick-wall limiter for the brief
             // transient overshoot that occurs during the initial attack ramp.
             for (i in 0 until channelCount) {
-                PcmUtils.writeFloat(buffer, (sampleBuffer[i] * totalGain).coerceIn(-1f, 1f), encoding)
+                val sample = sampleBuffer[i] * totalGain
+                // Keep float headroom for the final post-mix soft knee.
+                PcmUtils.writeFloat(buffer, if (encoding == androidx.media3.common.C.ENCODING_PCM_FLOAT) sample
+                        else sample.coerceIn(-1f, 1f), encoding)
             }
         }
 

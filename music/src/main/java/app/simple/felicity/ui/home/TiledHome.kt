@@ -243,6 +243,8 @@ class TiledHome : BaseHomeFragment() {
         if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_RECENTLY_PLAYED))
             tiles.add(SpannedTile.PanelTile(R.string.recently_played, R.drawable.ic_history))
 
+        if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_SUBSONIC))
+            tiles.add(SpannedTile.PanelTile(R.string.subsonic, R.drawable.ic_cloud))
         if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_MOST_PLAYED))
             tiles.add(SpannedTile.PanelTile(R.string.most_played, R.drawable.ic_equalizer))
 

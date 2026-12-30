@@ -19,14 +19,23 @@ interface AudioDao {
     @Query("SELECT * FROM audio WHERE is_available = 1 ORDER BY title COLLATE NOCASE ASC")
     fun getAllAudioList(): MutableList<Audio>
 
-    /** Returns the first available track whose content hash matches [hash], or null if none found. */
-    @Query("SELECT * FROM audio WHERE hash = :hash AND is_available = 1 LIMIT 1")
+    /** Returns the first playable track whose content hash matches [hash], or null if none found. */
+    @Query("SELECT * FROM audio WHERE hash = :hash AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') LIMIT 1")
     suspend fun getAudioByHash(hash: Long): Audio?
 
+    @Query("SELECT * FROM audio WHERE hash IN (:hashes)")
+    suspend fun getAudioByHashes(hashes: List<Long>): List<Audio>
+
+    @Query("SELECT album_id FROM audio WHERE hash = :hash LIMIT 1")
+    fun getAlbumIdByHash(hash: Long): Long?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM audio WHERE album_id = :albumId AND is_available = 1 AND uri LIKE 'content://%.subsonic/song/%')")
+    suspend fun hasDownloadedAlbumTrack(albumId: Long): Boolean
+
     /**
-     * Returns every row regardless of availability – used by reconcile and dedup passes.
+     * Returns every scanner-managed row regardless of availability – used by reconcile and dedup passes.
      */
-    @Query("SELECT * FROM audio")
+    @Query("SELECT * FROM audio WHERE uri NOT LIKE 'content://%.subsonic/song/%'")
     fun getAllAudioListAll(): MutableList<Audio>
 
     /**
@@ -96,7 +105,7 @@ interface AudioDao {
     // Fetch only the tracks for the specific album
     @Query("""
         SELECT * FROM audio 
-        WHERE album = :albumName 
+        WHERE is_available = 1 AND album = :albumName
         AND duration >= :minDuration 
         AND size >= :minSize
     """)
@@ -104,24 +113,24 @@ interface AudioDao {
 
     // Get global track and unique album counts for specific artists
     @Query("""
-        SELECT COUNT(id) FROM audio WHERE album_artist LIKE :artistName
+        SELECT COUNT(id) FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
     """)
     fun getTrackCountForArtist(artistName: String): Int
 
     @Query("""
-        SELECT COUNT(DISTINCT album) FROM audio WHERE album_artist LIKE :artistName
+        SELECT COUNT(DISTINCT album) FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
     """)
     fun getAlbumCountForArtist(artistName: String): Int
 
     // Get all track paths for an artist (for the Artist object map)
     @Query("""
-        SELECT uri FROM audio WHERE album_artist LIKE :artistName
+        SELECT uri FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
     """)
     fun getTrackPathsForArtist(artistName: String): List<String>
 
     // Get global track paths for a specific genre
     @Query("""
-        SELECT uri FROM audio WHERE genre = :genreName
+        SELECT uri FROM audio WHERE is_available = 1 AND genre = :genreName
     """)
     fun getTrackPathsForGenre(genreName: String): List<String>
 
@@ -129,7 +138,7 @@ interface AudioDao {
     // This allows the DB to instantly discard 99% of the library before Kotlin touches it.
     @Query("""
     SELECT * FROM audio 
-    WHERE artist LIKE '%' || :artistName || '%' 
+    WHERE is_available = 1 AND artist LIKE '%' || :artistName || '%'
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -137,7 +146,7 @@ interface AudioDao {
 
     @Query("""
     SELECT * FROM audio 
-    WHERE album_artist LIKE '%' || :artistName || '%' 
+    WHERE is_available = 1 AND album_artist LIKE '%' || :artistName || '%'
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -145,7 +154,7 @@ interface AudioDao {
 
     @Query("""
     SELECT * FROM audio 
-    WHERE composer LIKE :composerName 
+    WHERE is_available = 1 AND composer LIKE :composerName
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -153,7 +162,7 @@ interface AudioDao {
 
     @Query("""
     SELECT * FROM audio 
-    WHERE uri LIKE '%' || :folderPath || '%' 
+    WHERE is_available = 1 AND uri LIKE '%' || :folderPath || '%'
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -161,7 +170,7 @@ interface AudioDao {
 
     @Query("""
     SELECT * FROM audio 
-    WHERE genre = :genreName 
+    WHERE is_available = 1 AND genre = :genreName
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -170,7 +179,7 @@ interface AudioDao {
     // Query for a specific year
     @Query("""
     SELECT * FROM audio 
-    WHERE year = :year 
+    WHERE is_available = 1 AND year = :year
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -179,7 +188,7 @@ interface AudioDao {
     // 2. Query for tracks with missing year data
     @Query("""
     SELECT * FROM audio 
-    WHERE (year IS NULL OR year = '') 
+    WHERE is_available = 1 AND (year IS NULL OR year = '')
     AND duration >= :minDuration 
     AND size >= :minSize
     """)
@@ -231,7 +240,7 @@ interface AudioDao {
     @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND year LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByYearFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
-    @Query("SELECT id FROM audio WHERE uri = :path AND is_available = 1")
+    @Query("SELECT id FROM audio WHERE uri = :path AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%')")
     fun getAudioIdByPath(path: String): Long
 
     @Query("SELECT * FROM audio WHERE id = :id LIMIT 1")
@@ -249,14 +258,14 @@ interface AudioDao {
     fun getAudioByPosixPath(posixPath: String): Audio?
 
     // Favorite / always-skip flag queries
-    @Query("SELECT * FROM audio WHERE is_favorite = 1 AND is_available = 1 ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_favorite = 1 AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') ORDER BY title COLLATE NOCASE ASC")
     fun getFavoriteAudio(): Flow<MutableList<Audio>>
 
     /**
      * Returns every song that has been flagged as "always skip" as a live Flow.
      * The list automatically updates whenever a song is added to or removed from the skip list.
      */
-    @Query("SELECT * FROM audio WHERE always_skip = 1 AND is_available = 1 ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE always_skip = 1 AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') ORDER BY title COLLATE NOCASE ASC")
     fun getAlwaysSkippedAudio(): Flow<MutableList<Audio>>
 
     @Query("UPDATE audio SET is_favorite = :isFavorite WHERE id = :id")
@@ -325,9 +334,15 @@ interface AudioDao {
     @Update
     suspend fun update(audioList: List<Audio>)
 
-    /**
-     * Delete the entire table
-     */
-    @Query("DELETE FROM audio")
+    @Query("UPDATE audio SET is_available = :available WHERE id = :id")
+    suspend fun setDownloaded(id: Long, available: Boolean)
+
+    @Query("SELECT * FROM audio WHERE uri LIKE 'content://%.subsonic/song/%' AND is_available = 1")
+    suspend fun downloads(): List<Audio>
+
+    @Query("SELECT COUNT(*) FROM audio WHERE uri LIKE 'content://%.subsonic/song/%' AND is_available = 1 AND hash IN (:hashes)")
+    fun downloadCount(hashes: List<Long>): Flow<Int>
+
+    @Query("DELETE FROM audio WHERE uri NOT LIKE 'content://%.subsonic/song/%'")
     fun nukeTable()
 }

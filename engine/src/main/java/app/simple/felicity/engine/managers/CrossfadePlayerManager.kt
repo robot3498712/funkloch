@@ -1,6 +1,23 @@
 package app.simple.felicity.engine.managers
 
 import android.content.Context
+import androidx.media3.datasource.DataSourceInputStream
+import androidx.media3.datasource.DataSpec
+import app.simple.felicity.engine.audio.ItemGain
+import app.simple.felicity.engine.subsonic.SubsonicDataSource
+import app.simple.felicity.engine.utils.PcmInfoFormatter
+import app.simple.felicity.repository.subsonic.SongUri
+import androidx.media3.common.Metadata
+import androidx.media3.extractor.metadata.icy.IcyInfo
+import android.net.ConnectivityManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -52,6 +69,7 @@ class CrossfadePlayerManager(
     private class Slot(val sink: VirtualAudioSink, val player: ExoPlayer) {
         var decoderEvent: DecoderEvent? = null
         var formatEvent: FormatEvent? = null
+        var radioTitle: Pair<String, String>? = null
     }
 
     private class DecoderEvent(
@@ -109,6 +127,11 @@ class CrossfadePlayerManager(
         it.start()
     }
 
+    private val sources = SubsonicDataSource.factory(context)
+    private val prefetchScope = MainScope()
+    private var prefetch: Job? = null
+    private var nextUri: android.net.Uri? = null
+
     private val slotA: Slot
     private val slotB: Slot
     private var activeIsA = true
@@ -128,6 +151,10 @@ class CrossfadePlayerManager(
     /** Length of the overlap. Set to 0 to turn crossfading off. */
     @Volatile
     var crossfadeDurationMs: Long = AudioPreferences.DEFAULT_CROSSFADE_DURATION
+        set(value) {
+            field = value
+            updateTick()
+        }
 
     var eventListener: Player.Listener? = null
     var analyticsListener: AnalyticsListener? = null
@@ -137,26 +164,28 @@ class CrossfadePlayerManager(
      * Resolves the linear ReplayGain for an item (1.0 when it has none). Called on the main
      * thread, so it must not block.
      */
-    var replayGainResolver: ((MediaItem?) -> Float)? = null
+    var replayGainResolver: ((MediaItem?) -> ItemGain)? = null
 
-    private fun resolveReplayGain(item: MediaItem?): Float = replayGainResolver?.invoke(item) ?: 1.0f
+    private fun resolveReplayGain(item: MediaItem?): ItemGain = replayGainResolver?.invoke(item) ?: ItemGain(1f)
 
     /**
      * Re-evaluates the ReplayGain of the active track, and of a pre-rolled one. The outgoing
      * slot of a running crossfade is deliberately left alone so it fades with its own gain.
      */
-    fun refreshReplayGain() {
+    fun refreshReplayGain(upcomingOnly: Boolean = false) {
         if (released) return
         val act = active
-        act.sink.replayGainLinear = resolveReplayGain(act.player.currentMediaItem)
+        if (!upcomingOnly) act.sink.setReplayGain(resolveReplayGain(act.player.currentMediaItem), newTrack = false)
         val st = state
         if (st is State.Prerolling && st.prepared) {
             val inn = idle
-            inn.sink.replayGainLinear = resolveReplayGain(inn.player.currentMediaItem)
+            inn.sink.setReplayGain(resolveReplayGain(inn.player.currentMediaItem), newTrack = false)
         }
     }
     private val active: Slot get() = if (activeIsA) slotA else slotB
     private val idle: Slot get() = if (activeIsA) slotB else slotA
+
+    val appliedReplayGain: Float get() = active.sink.appliedGain
 
     val activePlayer: ExoPlayer?
         get() = if (released) null else active.player
@@ -175,7 +204,17 @@ class CrossfadePlayerManager(
             // so without this second check we re-enqueue ourselves against a manager whose
             // playback looper has already been quit, producing "message to a dead thread"
             // warnings and keeping the stale manager reachable.
-            if (!released) mainHandler.postDelayed(this, TICK_MS)
+            updateTick()
+        }
+    }
+
+    private fun updateTick() {
+        mainHandler.removeCallbacks(tickRunnable)
+        if (released) return
+        if (crossfadeDurationMs > 0 && active.player.isPlaying) {
+            mainHandler.postDelayed(tickRunnable, TICK_MS)
+        } else {
+            invalidatePreroll()
         }
     }
 
@@ -186,7 +225,6 @@ class CrossfadePlayerManager(
         sharedMixer.sinkB = slotB.sink
         sharedMixer.onCrossfadeComplete = { sink, token -> mainHandler.post { onFadeFinished(sink, token) } }
         sharedMixer.start()
-        mainHandler.postDelayed(tickRunnable, TICK_MS)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -208,11 +246,11 @@ class CrossfadePlayerManager(
         renderersFactory.setEnableDecoderFallback(true)
 
         val player = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractorsFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(sources, extractorsFactory))
             .setAudioAttributes(audioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .setLoadControl(loadControl)
+            .setLoadControl(SubsonicDataSource.Buffers(loadControl))
             .setPlaybackLooper(playbackThread.looper)
             .build()
 
@@ -222,9 +260,89 @@ class CrossfadePlayerManager(
         return slot
     }
 
+    private val prefetchCheck = Runnable { if (!released) updatePrefetch() }
+    private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    private fun updatePrefetch() {
+        mainHandler.removeCallbacks(prefetchCheck)
+        val player = active.player
+        val index = player.nextMediaItemIndex
+        var uri = if (index == C.INDEX_UNSET || !player.playWhenReady) null
+        else player.getMediaItemAt(index).localConfiguration?.uri?.takeIf {
+            it.authority == context.packageName + ".subsonic" && SongUri.parse(it.toString())?.let { song -> !song.radio && !song.podcast } == true
+        }
+        if (uri != null && connectivity.isActiveNetworkMetered) {
+            val duration = player.duration
+            val waitMs = duration - player.currentPosition - 45_000L
+            if (duration <= 0 || !player.isPlaying || waitMs > 0) {
+                uri = null
+                if (duration > 0 && player.isPlaying && waitMs > 0) {
+                    mainHandler.postDelayed(prefetchCheck, (waitMs / player.playbackParameters.speed).toLong().coerceAtLeast(1L))
+                }
+            }
+        }
+        if (nextUri == uri) return
+        nextUri = uri
+        prefetch?.cancel()
+        val target = uri ?: return
+        prefetch = prefetchScope.launch(Dispatchers.IO) {
+            delay(1500)
+            // Bound read-ahead so a slow server can still prioritize the playing track.
+            runCatching {
+                runInterruptible {
+                    val spec = DataSpec.Builder().setUri(target).setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build()
+                    DataSourceInputStream(sources.createDataSource(), spec).use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var bytes = 0
+                        while (bytes < 4 * 1024 * 1024) {
+                            ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            bytes += count
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateTranscode() {
+        val player = active.player
+        val item = player.currentMediaItem
+        val uri = item?.localConfiguration?.uri?.takeIf { it.authority == context.packageName + ".subsonic" }
+        val mime = if (uri == null) null else player.currentTracks.groups
+            .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.getTrackFormat(0)?.sampleMimeType
+        val codec = PcmInfoFormatter.transcodedCodec(mime, uri?.lastPathSegment.orEmpty().substringAfterLast('.'))
+        AudioPipelineManager._transcodeFlow.value = if (item != null && codec != null) item.mediaId to codec else null
+    }
+
+    /** Shows the song below the station, also in the notification. The same address keeps playing. */
+    private fun showRadioTitle() {
+        val player = active.player
+        val item = player.currentMediaItem ?: return
+        val title = active.radioTitle?.takeIf { it.first == item.mediaId } ?: return
+        AudioPipelineManager._radioTitleFlow.value = title
+        player.replaceMediaItem(player.currentMediaItemIndex, item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setArtist(title.second).build()).build())
+    }
+
     private inner class PlayerEvents(private val slot: Slot) : Player.Listener {
 
         private fun isActive() = !released && slot === active
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!isActive()) return
+            updatePrefetch()
+            if (events.containsAny(Player.EVENT_TRACKS_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) updateTranscode()
+        }
+
+        override fun onMetadata(metadata: Metadata) {
+            val title = (0 until metadata.length()).firstNotNullOfOrNull { (metadata[it] as? IcyInfo)?.title }?.trim()
+            val item = slot.player.currentMediaItem ?: return
+            if (title.isNullOrEmpty() || SongUri.parse(item.localConfiguration?.uri?.toString())?.radio != true) return
+            slot.radioTitle = item.mediaId to title
+            if (isActive()) showRadioTitle()
+        }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (!isActive()) return
@@ -236,7 +354,9 @@ class CrossfadePlayerManager(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isActive()) eventListener?.onIsPlayingChanged(isPlaying)
+            if (!isActive()) return
+            updateTick()
+            eventListener?.onIsPlayingChanged(isPlaying)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -262,8 +382,10 @@ class CrossfadePlayerManager(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            slot.player.setWakeMode(if (mediaItem?.localConfiguration?.uri?.authority == context.packageName + ".subsonic")
+                C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
             if (!isActive()) return
-            slot.sink.replayGainLinear = resolveReplayGain(mediaItem)
+            slot.sink.setReplayGain(resolveReplayGain(mediaItem))
             if (!ignoringInternalSeek &&
                     (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED ||
                             reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)) {
@@ -323,6 +445,8 @@ class CrossfadePlayerManager(
     // Monitoring
     // ---------------------------------------------------------------------------------------------
 
+    private fun MediaItem?.isEpisode() = this?.localConfiguration?.uri?.lastPathSegment?.endsWith("." + SongUri.PODCAST) == true
+
     private fun tick() {
         val st = state
         if (st is State.Transitioning) return
@@ -348,7 +472,8 @@ class CrossfadePlayerManager(
                 out.playbackState == Player.STATE_READY &&
                 !out.pauseAtEndOfMediaItems &&
                 out.repeatMode != Player.REPEAT_MODE_ONE &&
-                next != C.INDEX_UNSET
+                next != C.INDEX_UNSET &&
+                !out.currentMediaItem.isEpisode() && !out.getMediaItemAt(next).isEpisode()
         if (!crossfadeAllowed) {
             invalidatePreroll()
             return
@@ -413,7 +538,7 @@ class CrossfadePlayerManager(
         copySettings(out, inn)
         inn.playWhenReady = false
         val targetItem = out.getMediaItemAt(st.targetIndex)
-        idle.sink.replayGainLinear = resolveReplayGain(targetItem)
+        idle.sink.setReplayGain(resolveReplayGain(targetItem))
         inn.setMediaItem(targetItem, 0L)
         inn.prepare()
         st.prepared = true
@@ -517,6 +642,9 @@ class CrossfadePlayerManager(
     }
 
     private fun publishSwap(oldIndex: Int, oldItem: MediaItem?, oldPositionMs: Long, auto: Boolean) {
+        updateTick()
+        updatePrefetch()
+        updateTranscode()
         val inn = active.player
         val newIndex = inn.currentMediaItemIndex
         val newItem = inn.currentMediaItem
@@ -549,6 +677,7 @@ class CrossfadePlayerManager(
             }
             slot.formatEvent?.let { listener.onAudioInputFormatChanged(it.eventTime, it.format, it.reuse) }
         }
+        showRadioTitle()
     }
 
     /** Fades the outgoing track out over a few milliseconds; the mixer reports back when done. */
@@ -591,6 +720,15 @@ class CrossfadePlayerManager(
     }
 
     private inner class SessionPlayer(val internalPlayer: ExoPlayer) : ForwardingPlayer(internalPlayer) {
+        override fun play() {
+            internalPlayer.prepareIfIdle()
+            super.play()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady) internalPlayer.prepareIfIdle()
+            super.setPlayWhenReady(playWhenReady)
+        }
 
         override fun seekToNext() {
             if (!requestCrossfadeTo(internalPlayer.nextMediaItemIndex)) {
@@ -606,7 +744,10 @@ class CrossfadePlayerManager(
 
         override fun seekToPrevious() {
             if (!requestCrossfadeTo(internalPlayer.previousMediaItemIndex)) {
-                super.seekToPrevious()
+                // Otherwise it would first return to the start, which a live station does not have.
+                val uri = internalPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+                if (SongUri.parse(uri)?.radio == true) super.seekToPreviousMediaItem()
+                else super.seekToPrevious()
             }
         }
 
@@ -677,6 +818,10 @@ class CrossfadePlayerManager(
         val cur = active.player
         if (!cur.playWhenReady) return false
         if (targetIndex == C.INDEX_UNSET || targetIndex < 0 || targetIndex >= cur.mediaItemCount) return false
+        if (cur.currentMediaItem.isEpisode() || cur.getMediaItemAt(targetIndex).isEpisode()) {
+            invalidatePreroll()
+            return false
+        }
 
         // Rapid skipping: a 2 s fade is inaudible when the user is hammering the next button,
         // and every press otherwise re-prepares the idle player just to abort it 200 ms later.
@@ -723,12 +868,17 @@ class CrossfadePlayerManager(
         } finally {
             ignoringInternalSeek = false
         }
-        active.sink.replayGainLinear = resolveReplayGain(incoming.getMediaItemAt(targetIndex))
+        active.sink.setReplayGain(resolveReplayGain(incoming.getMediaItemAt(targetIndex)))
         sharedMixer.retargetIncoming(active.sink, crossfadeDurationMs)
         scheduleFadeTimeout(st.token, crossfadeDurationMs)
     }
 
+    private fun ExoPlayer.prepareIfIdle() {
+        if (playbackState == Player.STATE_IDLE && mediaItemCount > 0) prepare()
+    }
+
     fun play() {
+        active.player.prepareIfIdle()
         active.player.play()
     }
 
@@ -737,6 +887,7 @@ class CrossfadePlayerManager(
     }
 
     fun release() {
+        prefetchScope.cancel()
         if (released) return
         released = true
         mainHandler.removeCallbacksAndMessages(null)

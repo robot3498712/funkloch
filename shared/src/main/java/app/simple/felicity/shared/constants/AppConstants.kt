@@ -8,7 +8,7 @@ object AppConstants {
      *
      * See: https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting
      */
-    const val MUSIC_BRAINZ_USER_AGENT = "Felicity Music Player/1.0 (hamzarizwan243@gmail.com)"
+    const val HTTP_USER_AGENT = "Funkloch/0.1.0 (https://github.com/robot3498712/funkloch)"
 
     /**
      * Max overscroll threshold to trigger search.

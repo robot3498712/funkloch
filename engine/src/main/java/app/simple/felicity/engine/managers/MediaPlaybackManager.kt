@@ -11,6 +11,7 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import app.simple.felicity.engine.managers.MediaPlaybackManager._songPositionFlow
 import app.simple.felicity.engine.managers.MediaPlaybackManager.currentSongPosition
@@ -23,7 +24,8 @@ import app.simple.felicity.repository.constants.MediaConstants
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.listeners.MediaStateListener
 import app.simple.felicity.repository.models.Audio
-import app.simple.felicity.repository.shuffle.Shuffle.smartShuffle
+import app.simple.felicity.repository.shuffle.Shuffle
+import app.simple.felicity.repository.subsonic.SongUri
 import app.simple.felicity.repository.utils.AudioUtils.getProperAlbum
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
 import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
@@ -74,13 +76,26 @@ private fun Audio.toMediaItem(): MediaItem {
         .setUri(uri.toPlaybackUri())
         .setMediaMetadata(
                 MediaMetadata.Builder()
+                    .setExtras(replayGainExtras())
                     .setTitle(getProperTitle())
                     .setArtist(getProperArtists())
                     .setAlbumTitle(getProperAlbum())
+                    .setArtworkUri(subsonicArtwork())
                     .build()
         )
         .build()
 }
+
+internal fun Audio.replayGainExtras() = android.os.Bundle().apply {
+    putString("rg.track", replayGainTrackGain)
+    putString("rg.album", replayGainAlbumGain)
+    putString("rg.trackPeak", replayGainTrackPeak)
+    putString("rg.albumPeak", replayGainAlbumPeak)
+}
+
+internal fun Audio.subsonicArtwork(): Uri? =
+    if (uri?.contains(".subsonic/song/") == true && SongUri.parse(uri)?.radio != true) uri.toUri().buildUpon().appendQueryParameter("art", "1").build()
+    else null
 
 object MediaPlaybackManager {
 
@@ -102,12 +117,57 @@ object MediaPlaybackManager {
     }
 
     private var mediaController: MediaController? = null
+    var reconnect: ((() -> Unit) -> Unit)? = null
+    var restoring = false
+    @Volatile
+    var queueRevision = 0L
+        private set
+    private var preparation: Job? = null
+    private var shuffleJob: Job? = null
+    private var switchJob: Job? = null
+
+    // All UI entry points (including lyrics and Milkdrop) pass here before mutating state.
+    private fun deferCommand(replace: Boolean = false, shuffle: Boolean = false, action: () -> Unit): Boolean {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            scope.launch { action() }
+            return true
+        }
+        val connect = reconnect
+        if (restoring || mediaController?.isConnected != true) {
+            if (connect != null) {
+                connect(action)
+                return true
+            }
+        }
+        val pending = switchJob?.takeIf { it.isActive }
+                ?: preparation?.takeIf { !replace && it.isActive }
+                ?: shuffleJob?.takeIf { !replace && !shuffle && it.isActive }
+        if (pending != null) {
+            scope.launch {
+                pending.join()
+                if (!pending.isCancelled) action()
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun MediaController.prepareIfIdle() {
+        if (playbackState == Player.STATE_IDLE && mediaItemCount > 0) prepare()
+    }
+
+    private fun playPrepared() {
+        mediaController?.apply {
+            prepareIfIdle()
+            play()
+        }
+    }
 
     // Backing store for the queue provided by UI/db. Treat as read-only outside.
     private var songs: List<Audio> = emptyList()
 
     /**
-     * The queue exactly as it was handed to [setSongs] — never reordered.
+     * The unshuffled order, including edits made while shuffle is active.
      * Kept so we can restore original playback order when shuffle is turned off.
      */
     private var originalQueue: List<Audio> = emptyList()
@@ -118,6 +178,26 @@ object MediaPlaybackManager {
      * is not interrupted when shuffle is enabled mid-queue.
      */
     private var shuffledQueue: List<Audio> = emptyList()
+
+    // Active index -> original index. Equal tracks can occur more than once.
+    private var order: List<Int> = emptyList()
+
+    private fun applyEdit(updated: List<Audio>, from: Int? = null, to: Int? = null, append: Boolean = false) {
+        queueRevision++
+        if (shuffledQueue.isEmpty() || (from == null && to == null)) {
+            originalQueue = updated
+            order = updated.indices.toList()
+        } else {
+            val previous = order
+            order = Shuffle.editedIndices(previous, from, to, append)
+            originalQueue = originalQueue.toMutableList().apply {
+                if (from != null) removeAt(previous[from])
+                if (to != null) add(order[to], updated[to])
+            }
+        }
+        if (shuffledQueue.isNotEmpty()) shuffledQueue = updated
+        songs = updated
+    }
 
     // When true the currentSongPosition setter will NOT emit _songPositionFlow.
     // Used during queue reorders so that moving the playing song's index does not
@@ -219,7 +299,9 @@ object MediaPlaybackManager {
     // Current queue index. Setter also emits to observers when valid and changed.
     private var currentSongPosition: Int = 0
         set(value) {
-            if (value in songs.indices) {
+            if (songs.isEmpty() && value == 0) {
+                field = 0
+            } else if (value in songs.indices) {
                 if (field != value) {
                     field = value
                     if (!suppressPositionEmit) {
@@ -276,7 +358,8 @@ object MediaPlaybackManager {
         private set
 
     fun setMediaController(controller: MediaController) {
-        if (mediaController != null && mediaController !== controller) {
+        if (mediaController === controller) return
+        if (mediaController != null) {
             mediaController?.release()
         }
         mediaController = controller
@@ -296,21 +379,22 @@ object MediaPlaybackManager {
      * but replay=1 on both flows ensures UI will observe the latest of each.
      */
     fun setSongs(audios: List<Audio>, position: Int = 0, startPositionMs: Long = 0L, autoPlay: Boolean = false, isRestore: Boolean = false) {
+        if (!isRestore && deferCommand(replace = true) { setSongs(audios, position, startPositionMs, autoPlay) }) return
+        queueRevision++
+        preparation?.cancel()
+        shuffleJob?.cancel()
         Log.d(
                 TAG,
                 "setSongs called: count=${audios.size}, position=$position, startPositionMs=$startPositionMs, autoPlay=$autoPlay"
         )
 
         // simply skip to the song position since list is same and user does not want shuffling here.
-        if (ShufflePreferences.isNoReshuffleEnabled()
+        if (!isRestore && !isQueueBeingReplaced && ShufflePreferences.isNoReshuffleEnabled()
                 && shuffledQueue.isNotEmpty()
                 && audios.size == originalQueue.size
                 && audios.indices.all { audios[it].id == originalQueue[it].id }
         ) {
-            val clickedSong = audios.getOrNull(position)
-            val shuffledPos = clickedSong?.let { song ->
-                shuffledQueue.indexOfFirst { it.id == song.id }
-            } ?: -1
+            val shuffledPos = order.indexOf(position)
             if (shuffledPos >= 0) {
                 Log.d(
                         TAG,
@@ -330,11 +414,13 @@ object MediaPlaybackManager {
         // Always remember the canonical order so we can restore it when shuffle is turned off.
         // This is a simple reference copy — no work done on the main thread yet.
         originalQueue = audios
+        order = emptyList()
+        shuffledQueue = emptyList()
 
         if (audios.isEmpty()) {
             isQueueBeingReplaced = false
             songs = emptyList()
-            shuffledQueue = emptyList()
+            currentSongPosition = 0
             mediaController?.clearMediaItems()
             mediaController?.stop()
             stopSeekPositionUpdates()
@@ -354,15 +440,17 @@ object MediaPlaybackManager {
 
         // Launch immediately so the main thread is free. All the heavy work — shuffling
         // the list and building MediaItem objects — happens on the Default dispatcher.
-        scope.launch {
+        preparation = scope.launch {
             data class PrepResult(
                     val activeQueue: List<Audio>,
                     val newShuffledQueue: List<Audio>,
                     val clampedPosition: Int,
-                    val mediaItems: List<MediaItem>
+                    val mediaItems: List<MediaItem>,
+                    val indices: List<Int>
             )
 
             val prep = withContext(Dispatchers.Default) {
+                var indices = audios.indices.toList()
                 val shuffleOn = ShufflePreferences.isShuffleEnabled()
                 val activeQueue: List<Audio>
                 val newShuffledQueue: List<Audio>
@@ -375,8 +463,8 @@ object MediaPlaybackManager {
                         clampedPosition = position.coerceIn(0, (activeQueue.size - 1).coerceAtLeast(0))
                     } else {
                         // Smart shuffle keeps artists spread out and anchors the tapped song first.
-                        val startSong = audios.getOrNull(position)
-                        val shuffled = smartShuffle(audios, { it.artist ?: "" }, startSong)
+                        indices = Shuffle.shuffledIndices(audios, position.coerceIn(audios.indices)) { it.artist ?: "" }
+                        val shuffled = indices.map { audios[it] }
                         activeQueue = shuffled
                         newShuffledQueue = shuffled
                         clampedPosition = 0
@@ -389,15 +477,16 @@ object MediaPlaybackManager {
 
                 val mediaItems = activeQueue.map { it.toMediaItem() }
 
-                PrepResult(activeQueue, newShuffledQueue, clampedPosition, mediaItems)
+                PrepResult(activeQueue, newShuffledQueue, clampedPosition, mediaItems, indices)
             }
 
             // Back on the main thread — update all shared state and hand off to ExoPlayer.
+            order = prep.indices
             shuffledQueue = prep.newShuffledQueue
             songs = prep.activeQueue
             currentSongPosition = prep.clampedPosition
 
-            scope.launch {
+            launch {
                 // Always emit the position flow so every subscriber sees the new song.
                 // The setter only emits when the index number changes, but with shuffle the
                 // index is always 0 — so the song at that position is completely different
@@ -412,8 +501,8 @@ object MediaPlaybackManager {
 
             pendingSeekPositions.add(prep.clampedPosition)
 
-            if (mediaController != null) {
-                val controller = mediaController!!
+            val controller = mediaController?.takeIf { it.isConnected }
+            if (controller != null) {
                 val oldCount = controller.mediaItemCount
 
                 /**
@@ -422,9 +511,11 @@ object MediaPlaybackManager {
                  * the full prepare() stall. We still need prepare() for the very first load
                  * (oldCount == 0) because the player has never been initialized yet.
                  */
-                if (oldCount > 0) {
+                // Set the episode and index together so a follow-up seek cannot undo its resume.
+                if (oldCount > 0 && SongUri.parse(prep.activeQueue[prep.clampedPosition].uri)?.podcast != true) {
                     controller.replaceMediaItems(0, oldCount, prep.mediaItems)
                     controller.seekTo(prep.clampedPosition, startPositionMs)
+                    controller.prepareIfIdle()
                 } else {
                     controller.setMediaItems(prep.mediaItems, prep.clampedPosition, startPositionMs)
                     controller.prepare()
@@ -435,6 +526,10 @@ object MediaPlaybackManager {
                 }
             } else {
                 isQueueBeingReplaced = false
+                if (!isRestore && reconnect != null) {
+                    reconnect?.invoke { setSongs(audios, position, startPositionMs, autoPlay) }
+                    return@launch
+                }
             }
 
             startSeekPositionUpdates()
@@ -469,7 +564,8 @@ object MediaPlaybackManager {
      * updated surgically without any decoder reset.
      */
     fun updateQueueSilently(audios: List<Audio>, newPosition: Int) {
-        this.songs = audios
+        if (deferCommand { updateQueueSilently(audios, newPosition) }) return
+        applyEdit(audios)
         val clampedPosition = if (audios.isEmpty()) 0 else newPosition.coerceIn(0, audios.size - 1)
         currentSongPosition = clampedPosition
         scope.launch {
@@ -477,7 +573,7 @@ object MediaPlaybackManager {
         }
 
         // Update the media controller's queue in the background without prepare() to avoid interrupting playback.
-        scope.launch {
+        preparation = scope.launch {
             val mediaItems = withContext(Dispatchers.Default) {
                 audios.map { it.toMediaItem() }
             }
@@ -496,6 +592,7 @@ object MediaPlaybackManager {
                 controller.prepare()
             }
             controller.seekTo(clampedPosition, getSeekPosition())
+            controller.prepareIfIdle()
         }
     }
 
@@ -509,26 +606,27 @@ object MediaPlaybackManager {
      * observer which re-highlights the wrong adapter position while a drag is in progress.
      */
     fun moveQueueItemSilently(fromIndex: Int, toIndex: Int) {
+        if (deferCommand { moveQueueItemSilently(fromIndex, toIndex) }) return
         if (fromIndex == toIndex) return
         if (fromIndex !in songs.indices || toIndex !in songs.indices) {
             Log.w(TAG, "moveQueueItemSilently: invalid indices from=$fromIndex to=$toIndex (size=${songs.size})")
             return
         }
 
-        // Capture the currently playing song BEFORE mutating the list
-        val currentSong = getCurrentSong()
-
         // Update internal list
         val newList = songs.toMutableList()
         val moved = newList.removeAt(fromIndex)
         newList.add(toIndex, moved)
-        this.songs = newList
+        applyEdit(newList, fromIndex, toIndex)
 
         // Re-derive where the playing song ended up, suppressing the position flow emission —
         // the song itself hasn't changed, only its index in the queue.
-        val newCurrentPosition = currentSong
-            ?.let { cs -> this.songs.indexOfFirst { it.id == cs.id } }
-            ?.coerceAtLeast(0) ?: currentSongPosition
+        val newCurrentPosition = when {
+            currentSongPosition == fromIndex -> toIndex
+            currentSongPosition in (fromIndex + 1)..toIndex -> currentSongPosition - 1
+            currentSongPosition in toIndex until fromIndex -> currentSongPosition + 1
+            else -> currentSongPosition
+        }
         suppressPositionEmit = true
         currentSongPosition = newCurrentPosition
         suppressPositionEmit = false
@@ -548,25 +646,23 @@ object MediaPlaybackManager {
      * we ensure internal state and UI position are kept in sync.
      */
     fun removeQueueItemSilently(index: Int) {
+        if (deferCommand { removeQueueItemSilently(index) }) return
         if (index !in songs.indices) {
             Log.w(TAG, "removeQueueItemSilently: invalid index=$index (size=${songs.size})")
             return
         }
 
-        val removedSong = songs[index]
-        val currentSong = getCurrentSong()
-        val wasPlayingRemovedSong = currentSong?.id == removedSong.id
+        val wasPlayingRemovedSong = currentSongPosition == index
         val newList = songs.toMutableList()
         newList.removeAt(index)
-        this.songs = newList
+        applyEdit(newList, from = index)
 
         // Figure out where the currently playing song lands after removal
         val newCurrentPosition = if (wasPlayingRemovedSong) {
             // The playing song itself was removed — clamp to valid range
             index.coerceAtMost((newList.size - 1).coerceAtLeast(0))
         } else {
-            currentSong?.let { cs -> newList.indexOfFirst { it.id == cs.id } }
-                ?.coerceAtLeast(0) ?: currentSongPosition
+            if (index < currentSongPosition) currentSongPosition - 1 else currentSongPosition
         }
         // Update internal position before ExoPlayer removal so listeners see correct state
         currentSongPosition = newCurrentPosition
@@ -591,7 +687,7 @@ object MediaPlaybackManager {
                     // playing only if playback was active before the removal.
                     mediaController?.seekTo(newCurrentPosition, 0L)
                     if (shouldKeepPlaying) {
-                        mediaController?.play()
+                        playPrepared()
                     }
                 }
                 _songPositionFlow.emit(newCurrentPosition)
@@ -616,11 +712,12 @@ object MediaPlaybackManager {
      * the position is now 0 instead of being left showing the old, stale index.
      */
     fun clearQueueExceptCurrent() {
+        if (deferCommand { clearQueueExceptCurrent() }) return
         if (songs.size <= 1) return
         val current = getCurrentSong() ?: return
         val currentIndex = currentSongPosition.coerceIn(0, songs.size - 1)
 
-        this.songs = listOf(current)
+        applyEdit(listOf(current))
         currentSongPosition = 0
 
         // Surgically remove every item except the current one from ExoPlayer's queue —
@@ -651,16 +748,18 @@ object MediaPlaybackManager {
 
     // Line 133
     fun playCurrent() {
+        if (deferCommand { playCurrent() }) return
         // Only seek if we are NOT at the correct index already
         if (mediaController?.currentMediaItemIndex != currentSongPosition) {
             mediaController?.seekTo(currentSongPosition, 0L)
         }
         // Just play. If we are already there, this resumes perfectly.
-        mediaController?.play()
+        playPrepared()
         startSeekPositionUpdates()
     }
 
     fun playSong(audio: Audio) {
+        if (deferCommand { playSong(audio) }) return
         // Prefer matching by stable id to avoid issues with data class equality or different instances
         val index = songs.indexOfFirst { it.id == audio.id }
         if (index != -1) {
@@ -672,6 +771,7 @@ object MediaPlaybackManager {
     }
 
     fun pause() {
+        if (deferCommand { pause() }) return
         mediaController?.pause()
         // Stop seek updates when paused to reduce unnecessary processing
         // UI will get the final position from the playback state change
@@ -679,6 +779,7 @@ object MediaPlaybackManager {
     }
 
     fun play() {
+        if (deferCommand { play() }) return
         if (mediaController == null) {
             Log.w(TAG, "play() called but mediaController is null")
             return
@@ -691,17 +792,19 @@ object MediaPlaybackManager {
                 TAG,
                 "play() called: currentPosition=$currentSongPosition, mediaItemCount=${mediaController?.mediaItemCount}"
         )
-        mediaController?.play()
+        playPrepared()
         startSeekPositionUpdates()
     }
 
     fun startPlayingIfPaused() {
+        if (deferCommand { startPlayingIfPaused() }) return
         if (mediaController?.isPlaying == false) {
             play()
         }
     }
 
     fun stop() {
+        if (deferCommand { stop() }) return
         mediaController?.stop()
         stopSeekPositionUpdates()
     }
@@ -721,7 +824,8 @@ object MediaPlaybackManager {
      * first switch completes cleanly without racing against a second one.
      */
     @Volatile
-    private var isSwitchingQueue: Boolean = false
+    internal var isSwitchingQueue: Boolean = false
+        private set
 
     /**
      * Switches the active playback queue to the given slot without interrupting the
@@ -739,6 +843,7 @@ object MediaPlaybackManager {
      * @param context The application context for database access.
      */
     fun switchToQueue(queueId: Int, context: Context) {
+        if (deferCommand { switchToQueue(queueId, context) }) return
         if (queueId == activeQueueId) {
             Log.d(TAG, "switchToQueue: already on queue $queueId, ignoring")
             return
@@ -756,10 +861,11 @@ object MediaPlaybackManager {
 
         Log.d(TAG, "switchToQueue: switching from queue $activeQueueId to queue $queueId")
 
+        queueRevision++
         isSwitchingQueue = true
         val previousQueueId = activeQueueId
 
-        scope.launch {
+        switchJob = scope.launch {
             try {
                 // Capture the current playback position on the main thread BEFORE
                 // switching to the IO dispatcher — getSeekPosition() reads from
@@ -784,9 +890,10 @@ object MediaPlaybackManager {
                         val newSeek = switchResult.lastSeek
 
                         // Replace the internal queue state with the loaded songs.
-                        // Shuffle is reset — the loaded queue appears in its saved order.
+                        // The saved order is retained — the loaded queue appears in its saved order.
                         originalQueue = targetSongs
-                        shuffledQueue = emptyList()
+                        order = targetSongs.indices.toList()
+                        shuffledQueue = if (ShufflePreferences.isShuffleEnabled()) targetSongs else emptyList()
                         songs = targetSongs
 
                         suppressPositionEmit = true
@@ -807,7 +914,7 @@ object MediaPlaybackManager {
 
                             val oldCount = controller.mediaItemCount
 
-                            if (oldCount > 0) {
+                            if (oldCount > 0 && SongUri.parse(targetSongs[newPosition].uri)?.podcast != true) {
                                 // replaceMediaItems swaps the queue in-place but does NOT
                                 // change the current playback index — ExoPlayer keeps
                                 // playing whatever sits at the old index number in the
@@ -815,6 +922,7 @@ object MediaPlaybackManager {
                                 // jumps to the restored position in the new queue.
                                 controller.replaceMediaItems(0, oldCount, mediaItems)
                                 controller.seekTo(newPosition, newSeek)
+                                controller.prepareIfIdle()
                             } else {
                                 controller.setMediaItems(mediaItems, newPosition, newSeek)
                                 controller.prepare()
@@ -831,6 +939,7 @@ object MediaPlaybackManager {
                         // Target queue is empty — clear everything so the UI shows blank.
                         songs = emptyList()
                         originalQueue = emptyList()
+                        order = emptyList()
                         shuffledQueue = emptyList()
                         currentSongPosition = 0
                         mediaController?.clearMediaItems()
@@ -874,6 +983,7 @@ object MediaPlaybackManager {
     }
 
     fun flipState() {
+        if (deferCommand { flipState() }) return
         if (mediaController == null) {
             Log.w(TAG, "flipState() called but mediaController is null")
             return
@@ -894,6 +1004,7 @@ object MediaPlaybackManager {
     }
 
     fun next() {
+        if (deferCommand { next() }) return
         lastNavigationDirection = true
         val nextPos = findNextNonSkippedPosition(currentSongPosition)
         if (nextPos != null) {
@@ -903,8 +1014,12 @@ object MediaPlaybackManager {
         }
     }
 
+    /** A live station has neither a start to return to nor positions to seek to. */
+    private fun isRadio() = SongUri.parse(getCurrentSong()?.uri)?.radio == true
+
     fun previous() {
-        if (getSeekPosition() > 3000L) {
+        if (deferCommand { previous() }) return
+        if (getSeekPosition() > 3000L && !isRadio()) {
             // If we're more than 3 seconds into the song, just seek to the start for a quick restart.
             mediaController?.seekTo(currentSongPosition, 0L)
             return
@@ -934,6 +1049,8 @@ object MediaPlaybackManager {
     }
 
     fun seekTo(position: Long) {
+        if (deferCommand { seekTo(position) }) return
+        if (isRadio()) return
         val duration = getDuration()
         val clamped = if (duration > 0L) position.coerceIn(0L, duration) else max(0L, position)
         mediaController?.seekTo(clamped)
@@ -946,6 +1063,7 @@ object MediaPlaybackManager {
     }
 
     fun seekRelative(offsetMs: Long) {
+        if (deferCommand { seekRelative(offsetMs) }) return
         val current = getSeekPosition()
         seekTo(current + offsetMs)
     }
@@ -959,6 +1077,7 @@ object MediaPlaybackManager {
     }
 
     fun updatePosition(position: Int, forcePlay: Boolean = false) {
+        if (deferCommand { updatePosition(position, forcePlay) }) return
         if (position != currentSongPosition) {
             if (position in songs.indices) {
                 lastNavigationDirection = position > currentSongPosition
@@ -969,7 +1088,7 @@ object MediaPlaybackManager {
                 }
                 if (forcePlay) {
                     // Explicit user tap: always start playback regardless of prior pause state.
-                    mediaController?.play()
+                    playPrepared()
                     startSeekPositionUpdates()
                 } else if (mediaController?.isPlaying == true) {
                     // Passive navigation (pager swipe, mini player): keep running if already playing.
@@ -981,7 +1100,7 @@ object MediaPlaybackManager {
         } else {
             // Same position: resume only when the user explicitly tapped and player is paused.
             if (forcePlay && mediaController?.isPlaying == false) {
-                mediaController?.play()
+                playPrepared()
                 startSeekPositionUpdates()
             }
         }
@@ -1027,43 +1146,40 @@ object MediaPlaybackManager {
      * decisions in one central place.
      */
     fun setShuffleEnabled(enabled: Boolean) {
+        if (deferCommand(shuffle = true) { setShuffleEnabled(enabled) }) return
         // Capture both values right here on the main thread before we hand off to the
         // background — getSeekPosition() reads mediaController.currentPosition which
         // must be read on the main thread, and getCurrentSong() reads the in-memory list.
-        val currentSong = getCurrentSong()
+        if (shuffleJob?.isActive != true && enabled == shuffledQueue.isNotEmpty()) {
+            scope.launch { _shuffleStateFlow.emit(enabled) }
+            return
+        }
+        val currentIndex = order.getOrNull(currentSongPosition) ?: 0
         val seekPosition = getSeekPosition()
 
-        scope.launch {
+        shuffleJob?.cancel()
+        val original = originalQueue
+        shuffleJob = scope.launch {
             // The shuffle algorithm and the song-to-MediaItem mapping can be slow for
             // large libraries, so we push both off the main thread entirely.
-            data class QueueResult(val active: List<Audio>, val shuffled: List<Audio>)
-
-            val result = withContext(Dispatchers.Default) {
-                if (enabled) {
-                    val shuffled = smartShuffle(originalQueue, { it.artist ?: "" }, currentSong)
-                    QueueResult(active = shuffled, shuffled = shuffled)
-                } else {
-                    QueueResult(active = originalQueue, shuffled = emptyList())
-                }
+            val indices = withContext(Dispatchers.Default) {
+                if (enabled) Shuffle.shuffledIndices(original, currentIndex) { it.artist ?: "" }
+                else original.indices.toList()
             }
 
-            if (result.active.isEmpty()) {
+            if (indices.isEmpty()) {
                 _shuffleStateFlow.emit(enabled)
                 return@launch
             }
 
-            val mediaItems = withContext(Dispatchers.Default) {
-                result.active.map { it.toMediaItem() }
+            val (active, mediaItems) = withContext(Dispatchers.Default) {
+                val active = indices.map { original[it] }
+                active to active.map { it.toMediaItem() }
             }
-
-            // All state mutations run on the main thread so there are no data races
-            // with ExoPlayer callbacks or other main-thread code.
-            shuffledQueue = result.shuffled
-            songs = result.active
-
-            val newPosition = currentSong
-                ?.let { cs -> result.active.indexOfFirst { it.id == cs.id } }
-                ?.coerceAtLeast(0) ?: 0
+            order = indices
+            shuffledQueue = if (enabled) active else emptyList()
+            songs = active
+            val newPosition = indices.indexOf(currentIndex).coerceAtLeast(0)
 
             suppressPositionEmit = true
             currentSongPosition = newPosition
@@ -1098,10 +1214,11 @@ object MediaPlaybackManager {
                     )
                 }
                 controller.seekTo(newPosition, seekPosition)
+                controller.prepareIfIdle()
             }
 
             if (isPlaying()) {
-                mediaController?.play()
+                playPrepared()
             }
 
             _songListFlow.emit(songs)
@@ -1219,6 +1336,7 @@ object MediaPlaybackManager {
      * The new item is added both to the internal list and to the MediaController.
      */
     fun addToQueue(audio: Audio) {
+        if (deferCommand { addToQueue(audio) }) return
         val newList = songs.toMutableList()
         newList.add(audio)
 
@@ -1226,7 +1344,7 @@ object MediaPlaybackManager {
             // Queue was empty — start fresh
             setSongs(newList, 0)
         } else {
-            songs = newList
+            applyEdit(newList, to = newList.lastIndex, append = true)
             // Guard the appended position against spurious ExoPlayer transition callbacks
             // that fire when addMediaItem triggers a state change (e.g. from STATE_ENDED).
             val addedAt = newList.size - 1
@@ -1238,9 +1356,11 @@ object MediaPlaybackManager {
                     .setUri(uri)
                     .setMediaMetadata(
                             MediaMetadata.Builder()
+                                .setExtras(audio.replayGainExtras())
                                 .setTitle(audio.getProperTitle())
                                 .setArtist(audio.getProperArtists())
                                 .setAlbumTitle(audio.getProperAlbum())
+                                .setArtworkUri(audio.subsonicArtwork())
                                 .build()
                     )
                     .build()
@@ -1258,6 +1378,7 @@ object MediaPlaybackManager {
      * If the queue is empty, starts playing immediately.
      */
     fun playNext(audio: Audio) {
+        if (deferCommand { playNext(audio) }) return
         val newList = songs.toMutableList()
 
         if (newList.isEmpty()) {
@@ -1284,7 +1405,7 @@ object MediaPlaybackManager {
             moveQueueItemSilently(existingIndex, targetIndex)
         } else {
             newList.add(insertAt, audio)
-            songs = newList
+            applyEdit(newList, to = insertAt)
             // Guard the inserted position against spurious ExoPlayer transition callbacks
             // that fire when addMediaItem triggers a state change (e.g. from STATE_ENDED).
             pendingSeekPositions.add(insertAt)
@@ -1296,9 +1417,11 @@ object MediaPlaybackManager {
                     .setUri(uri)
                     .setMediaMetadata(
                             MediaMetadata.Builder()
+                                .setExtras(audio.replayGainExtras())
                                 .setTitle(audio.getProperTitle())
                                 .setArtist(audio.getProperArtists())
                                 .setAlbumTitle(audio.getProperAlbum())
+                                .setArtworkUri(audio.subsonicArtwork())
                                 .build()
                     )
                     .build()
@@ -1322,6 +1445,7 @@ object MediaPlaybackManager {
      * @author Hamza417
      */
     fun insertAndPlay(audio: Audio) {
+        if (deferCommand { insertAndPlay(audio) }) return
         val newList = songs.toMutableList()
 
         if (newList.isEmpty()) {
@@ -1349,7 +1473,7 @@ object MediaPlaybackManager {
         } else {
             // New song — insert, seek, and play.
             newList.add(insertAt, audio)
-            songs = newList
+            applyEdit(newList, to = insertAt)
             lastNavigationDirection = true
             currentSongPosition = insertAt
             pendingSeekPositions.add(insertAt)
@@ -1361,15 +1485,17 @@ object MediaPlaybackManager {
                     .setUri(uri)
                     .setMediaMetadata(
                             MediaMetadata.Builder()
+                                .setExtras(audio.replayGainExtras())
                                 .setTitle(audio.getProperTitle())
                                 .setArtist(audio.getProperArtists())
                                 .setAlbumTitle(audio.getProperAlbum())
+                                .setArtworkUri(audio.subsonicArtwork())
                                 .build()
                     )
                     .build()
                 mediaController?.addMediaItem(insertAt, mediaItem)
                 mediaController?.seekTo(insertAt, 0L)
-                mediaController?.play()
+                playPrepared()
                 startSeekPositionUpdates()
             }
             scope.launch {
@@ -1488,6 +1614,7 @@ object MediaPlaybackManager {
      * to avoid accidentally replacing the wrong item.
      */
     fun replaceAndNotifyCurrentAudio(audio: Audio) {
+        if (deferCommand { replaceAndNotifyCurrentAudio(audio) }) return
         if (audio.id != getCurrentSongId()) {
             Log.w(
                     TAG, "replaceCurrentAudio: Audio ID ${audio.id} does not " +
@@ -1499,6 +1626,8 @@ object MediaPlaybackManager {
         if (currentSongPosition in songs.indices) {
             val newList = songs.toMutableList()
             newList[currentSongPosition] = audio
+            originalQueue = originalQueue.toMutableList().apply { set(order[currentSongPosition], audio) }
+            if (shuffledQueue.isNotEmpty()) shuffledQueue = newList
             songs = newList
             scope.launch { _songListFlow.emit(songs) }
         } else {

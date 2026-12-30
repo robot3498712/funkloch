@@ -170,7 +170,7 @@ class ServerModeService : Service() {
         private const val TAG = "ServerModeService"
         private const val CHANNEL_ID = "felicity_server_mode"
         private const val NOTIFICATION_ID = 9001
-        private const val ACTION_STOP = "app.simple.felicity.ACTION_SERVER_STOP"
+        private const val ACTION_STOP = "io.github.robot3498712.funkloch.ACTION_SERVER_STOP"
 
         private val _isRunning = MutableStateFlow(false)
 

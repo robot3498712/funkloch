@@ -65,10 +65,15 @@ class SongStatRepository @Inject constructor(
             Log.d(TAG, "Skipping play duration update for hash $audioHash because activity is paused")
             return
         }
-        val dao = database.songStatDao()
-        val existing = dao.getStatByHash(audioHash)
-        if (existing != null && duration > 0) {
-            dao.updateStat(existing.copy(totalPlayDuration = existing.totalPlayDuration + duration))
+        if (duration <= 0) return
+        database.withTransaction {
+            val dao = database.songStatDao()
+            val existing = dao.getStatByHash(audioHash)
+            if (existing == null) {
+                dao.insertStat(AudioStat(audioHash = audioHash, totalPlayDuration = duration))
+            } else {
+                dao.updateStat(existing.copy(totalPlayDuration = existing.totalPlayDuration + duration))
+            }
         }
     }
 
@@ -135,13 +140,15 @@ class SongStatRepository @Inject constructor(
             return
         }
 
-        val dao = database.songStatDao()
-        val existing = dao.getStatByHash(audioHash)
-        val now = System.currentTimeMillis()
-        if (existing == null) {
-            dao.insertStat(AudioStat(audioHash = audioHash, skipCount = 1, lastSkipped = now))
-        } else {
-            dao.updateStat(existing.copy(skipCount = existing.skipCount + 1, lastSkipped = now))
+        database.withTransaction {
+            val dao = database.songStatDao()
+            val existing = dao.getStatByHash(audioHash)
+            val now = System.currentTimeMillis()
+            if (existing == null) {
+                dao.insertStat(AudioStat(audioHash = audioHash, skipCount = 1, lastSkipped = now))
+            } else {
+                dao.updateStat(existing.copy(skipCount = existing.skipCount + 1, lastSkipped = now))
+            }
         }
     }
 
@@ -160,12 +167,14 @@ class SongStatRepository @Inject constructor(
             return
         }
 
-        val dao = database.songStatDao()
-        val existing = dao.getStatByHash(audioHash)
-        if (existing == null) {
-            dao.insertStat(AudioStat(audioHash = audioHash, replayCount = 1))
-        } else {
-            dao.updateStat(existing.copy(replayCount = existing.replayCount + 1))
+        database.withTransaction {
+            val dao = database.songStatDao()
+            val existing = dao.getStatByHash(audioHash)
+            if (existing == null) {
+                dao.insertStat(AudioStat(audioHash = audioHash, replayCount = 1))
+            } else {
+                dao.updateStat(existing.copy(replayCount = existing.replayCount + 1))
+            }
         }
     }
 
@@ -180,12 +189,14 @@ class SongStatRepository @Inject constructor(
             return
         }
 
-        val dao = database.songStatDao()
-        val existing = dao.getStatByHash(audioHash)
-        if (existing == null) {
-            dao.insertStat(AudioStat(audioHash = audioHash, completeCount = 1))
-        } else {
-            dao.updateStat(existing.copy(completeCount = existing.completeCount + 1))
+        database.withTransaction {
+            val dao = database.songStatDao()
+            val existing = dao.getStatByHash(audioHash)
+            if (existing == null) {
+                dao.insertStat(AudioStat(audioHash = audioHash, completeCount = 1))
+            } else {
+                dao.updateStat(existing.copy(completeCount = existing.completeCount + 1))
+            }
         }
     }
 

@@ -3,8 +3,6 @@ name: Unit Tests
 on:
     pull_request:
     push:
-        branches:
-            - master
 
 jobs:
     unit-tests:
@@ -37,7 +35,6 @@ jobs:
                       :decorations:testDebugUnitTest \
                       :engine:testDebugUnitTest \
                       :music:testFossDebugUnitTest \
-                      :music:testPlayDebugUnitTest \
                       --no-daemon --no-configuration-cache --stacktrace
 
             -   name: Upload test reports

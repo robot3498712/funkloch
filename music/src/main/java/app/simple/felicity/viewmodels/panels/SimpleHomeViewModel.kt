@@ -70,6 +70,8 @@ class SimpleHomeViewModel @Inject constructor(
                 activityItems.add(Panel(R.string.recently_added, R.drawable.ic_recently_added))
             if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_RECENTLY_PLAYED))
                 activityItems.add(Panel(R.string.recently_played, R.drawable.ic_history))
+            if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_SUBSONIC))
+                activityItems.add(Panel(R.string.subsonic, R.drawable.ic_cloud))
             if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_MOST_PLAYED))
                 activityItems.add(Panel(R.string.most_played, R.drawable.ic_equalizer))
             if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_FAVORITES)) {

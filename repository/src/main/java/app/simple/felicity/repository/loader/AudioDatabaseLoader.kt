@@ -1,5 +1,6 @@
 package app.simple.felicity.repository.loader
 
+import app.simple.felicity.repository.subsonic.SubsonicStore
 import android.content.Context
 import android.provider.DocumentsContract
 import android.util.Log
@@ -167,6 +168,11 @@ class AudioDatabaseLoader @Inject constructor(private val context: Context) {
 
             val dao = audioDatabase.audioDao()
 
+            dao?.downloads()?.forEach { song ->
+                if (!SubsonicStore.downloaded(context, song)) {
+                    dao.setDownloaded(song.id, false)
+                }
+            }
             val treeUriStrings = getGrantedTreeUriStrings()
             if (treeUriStrings.isEmpty()) {
                 Log.w(TAG, "No SAF tree URIs granted. Nothing to scan — ask the user to pick a folder first.")

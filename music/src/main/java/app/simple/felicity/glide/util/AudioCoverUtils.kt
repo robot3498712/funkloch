@@ -76,7 +76,13 @@ object AudioCoverUtils {
             glideRequest = glideRequest.transition(GenericTransitionOptions.with(AlwaysFadeInTransition()))
         }
             
-        glideRequest = glideRequest.error(R.drawable.ic_felicity)
+        // Same corners and shadow as a real cover
+        glideRequest = glideRequest.error(Glide.with(this)
+                .asBitmap()
+                .dontTransform()
+                .transform(*transformations.toTypedArray())
+                .load(R.drawable.funkloch_cover)
+                .error(R.drawable.funkloch_cover))
 
         glideRequest.into(this)
     }
@@ -254,7 +260,7 @@ object AudioCoverUtils {
             .transform(*transformations.toTypedArray())
             .load(item)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
-            .error(R.drawable.ic_felicity)
+            .error(R.drawable.funkloch_cover)
 
         return glideRequest.submit(width, height).get()
     }

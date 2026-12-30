@@ -1,5 +1,6 @@
 package app.simple.felicity.extensions.fragments
 
+import app.simple.felicity.ui.panels.Subsonic
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -119,6 +120,7 @@ abstract class BaseHomeFragment : PanelFragment() {
             R.string.composers -> openFragment(Composers.newInstance(), Composers.TAG)
             R.string.recently_added -> openFragment(RecentlyAdded.newInstance(), RecentlyAdded.TAG)
             R.string.recently_played -> openFragment(RecentlyPlayed.newInstance(), RecentlyPlayed.TAG)
+            R.string.subsonic -> openFragment(Subsonic(), "Subsonic")
             R.string.most_played -> openFragment(MostPlayed.newInstance(), MostPlayed.TAG)
             R.string.folders -> openFragment(Folders.newInstance(), Folders.TAG)
             R.string.folders_hierarchy -> openFragment(FoldersHierarchy.newInstance(), FoldersHierarchy.TAG)

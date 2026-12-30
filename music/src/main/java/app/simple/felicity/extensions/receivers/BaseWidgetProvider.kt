@@ -308,7 +308,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
 
     companion object {
         /** Sent by FelicityPlayerService whenever the song or playback state changes. */
-        const val ACTION_WIDGET_UPDATE = "app.simple.felicity.ACTION_WIDGET_UPDATE"
+        const val ACTION_WIDGET_UPDATE = "io.github.robot3498712.funkloch.ACTION_WIDGET_UPDATE"
     }
 }
 

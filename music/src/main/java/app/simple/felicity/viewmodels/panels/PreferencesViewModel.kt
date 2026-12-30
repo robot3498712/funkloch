@@ -1,15 +1,11 @@
 package app.simple.felicity.viewmodels.panels
 
 import android.app.Application
-import android.content.SharedPreferences
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import app.simple.felicity.R
 import app.simple.felicity.extensions.viewmodels.WrappedViewModel
-import app.simple.felicity.manager.SharedPreferences.registerEncryptedSharedPreferencesListener
-import app.simple.felicity.manager.SharedPreferences.unregisterEncryptedSharedPreferencesListener
-import app.simple.felicity.preferences.TrialPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -25,21 +21,9 @@ class PreferencesViewModel(application: Application) : WrappedViewModel(applicat
         return preference
     }
 
-    init {
-        registerEncryptedSharedPreferencesListener()
-    }
-
     private fun loadPreferences() {
         viewModelScope.launch(Dispatchers.Default) {
             val preferences = mutableListOf<Preference>()
-
-            if (TrialPreferences.isFullVersion().not()) {
-                preferences.add(Preference(
-                        title = R.string.purchase,
-                        description = R.string.purchase_desc,
-                        icon = R.drawable.ic_sell
-                ))
-            }
 
             preferences.add(
                     Preference(
@@ -107,20 +91,6 @@ class PreferencesViewModel(application: Application) : WrappedViewModel(applicat
 
             preference.postValue(preferences)
         }
-    }
-
-    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        super.onSharedPreferenceChanged(sharedPreferences, key)
-        when (key) {
-            TrialPreferences.IS_FULL_VERSION_ENABLED -> {
-                loadPreferences()
-            }
-        }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        unregisterEncryptedSharedPreferencesListener()
     }
 
     companion object {

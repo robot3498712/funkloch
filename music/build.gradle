@@ -15,10 +15,10 @@ android {
     }
 
     defaultConfig {
-        applicationId "app.simple.felicity"
+        applicationId "io.github.robot3498712.funkloch"
 
-        versionCode 38
-        versionName "0.0.38_alpha"
+        versionCode 1
+        versionName "0.1.0"
     }
 
     bundle {
@@ -64,23 +64,6 @@ android {
                 abiFilters "arm64-v8a", "x86_64" // 64bit only
             }
         }
-        play { // Play Store build
-            dimension "type"
-            versionNameSuffix "-play"
-
-            def properties = loadProperties(rootProject.file('local.properties').absolutePath)
-            def rsaKey = getEnvOrProperty("PLAY_CONSOLE_RSA_KEY", properties) ?: ""
-            buildConfigField("String", "PLAY_CONSOLE_RSA_KEY", "\"${rsaKey}\"")
-
-            def releaseSigning = signingConfigs.findByName("release")
-            if (releaseSigning != null && releaseSigning.storeFile != null) {
-                signingConfig releaseSigning
-            }
-
-            ndk {
-                abiFilters "arm64-v8a", "x86_64" // 64bit only
-            }
-        }
     }
 
     buildTypes {
@@ -101,8 +84,6 @@ android {
 
         }
         debug {
-            versionNameSuffix "-dev"
-
             def releaseSigning = signingConfigs.findByName("release")
             if (releaseSigning != null && releaseSigning.storeFile != null) {
                 signingConfig releaseSigning
@@ -146,7 +127,6 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-livedata-ktx:2.11.1'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     implementation 'androidx.media:media:1.8.0'
-    implementation 'androidx.security:security-crypto:1.1.0'
     implementation 'androidx.viewpager2:viewpager2:1.1.0'
     implementation 'androidx.asynclayoutinflater:asynclayoutinflater:1.1.0'
 
@@ -161,11 +141,9 @@ dependencies {
 
     // Google
     implementation 'com.google.android.flexbox:flexbox:3.0.0'
-    playImplementation 'com.android.billingclient:billing-ktx:9.1.0'
 
     // Third party
 
-    // My Own
     implementation 'io.github.hamza417:Amplituda:3.3.1'
 
     // NanoHTTPD — lightweight embedded HTTP server for the local WiFi server mode

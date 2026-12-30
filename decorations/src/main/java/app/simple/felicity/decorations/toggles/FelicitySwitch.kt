@@ -19,6 +19,7 @@ import android.os.Parcelable
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.animation.DecelerateInterpolator
@@ -141,8 +142,12 @@ class FelicitySwitch @JvmOverloads constructor(
 
     // Touch/drag
     private var downX: Float = 0f
+    private var downY: Float = 0f
     private var dragging = false
-    private val touchSlopPx: Float = dp(3f)
+
+    /** The finger moved without dragging the thumb, so this is neither a tap nor a drag. */
+    private var strayed = false
+    private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop
 
     // Listeners
     private var onCheckedChange: ((FelicitySwitch, Boolean) -> Unit)? = null
@@ -320,16 +325,28 @@ class FelicitySwitch @JvmOverloads constructor(
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
+                // The list may still take over: scrolling often starts on a switch.
                 isPressed = true
                 downX = event.x
+                downY = event.y
                 dragging = false
+                strayed = false
                 animatePress(true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - downX
-                if (!dragging && abs(dx) > touchSlopPx) dragging = true
+                val dy = event.y - downY
+                if (!dragging && !strayed && max(abs(dx), abs(dy)) > touchSlopPx) {
+                    if (abs(dx) > abs(dy)) {
+                        dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    } else {
+                        strayed = true
+                        isPressed = false
+                        animatePress(false)
+                    }
+                }
                 if (dragging) {
                     val s = ringPaint.strokeWidth
                     val baseRadius = max(0f, (height - 2f * ringPaddingPx) / 2f - s / 2f)
@@ -352,7 +369,7 @@ class FelicitySwitch @JvmOverloads constructor(
                 dragging = false
                 animatePress(false)
 
-                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                if (event.actionMasked == MotionEvent.ACTION_UP && !strayed) {
                     val effectivePos = if (layoutDirection == LAYOUT_DIRECTION_RTL) 1f - thumbPos else thumbPos
                     val newChecked = if (wasDragging) effectivePos >= 0.5f else !checked
                     skipElasticThisToggle = wasDragging

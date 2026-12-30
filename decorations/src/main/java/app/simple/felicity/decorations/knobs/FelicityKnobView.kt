@@ -76,7 +76,7 @@ class FelicityKnobView @JvmOverloads constructor(
     private var lastMoveAngle = 0f
     private var rotationAnimator: ValueAnimator? = null
 
-    /** True until the first animated [setKnobPosition] call — selects overshoot vs decelerate. */
+    /** The initial binding must be synchronous, even when animation was requested. */
     private var firstPositionSet = true
 
     private val debounceHandler = Handler(Looper.getMainLooper())
@@ -363,9 +363,9 @@ class FelicityKnobView @JvmOverloads constructor(
 
     /**
      * Angular dead-zone (degrees) on either side of the center tick within which a finger-up
-     * causes the knob to snap to 50.  Default is 16°.
+     * causes the knob to snap to 50.  Default is 5°.
      */
-    var snapThreshold: Float = 16f
+    var snapThreshold: Float = 5f
 
     /** Mode for the knob: progress (animated division lines) or fixed (static major/minor ticks). */
     var knobMode: KnobMode = KnobMode.PROGRESS
@@ -438,6 +438,7 @@ class FelicityKnobView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        cancelInteraction()
         super.onDetachedFromWindow()
         knobDrawable.onDetachedFromKnobView()
         knobDrawable.callback = null
@@ -844,13 +845,37 @@ class FelicityKnobView @JvmOverloads constructor(
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
+    private val rotationHistory = app.simple.felicity.decorations.GestureFilter()
+    private var finger = -1
+    private var rawRotation = 0f
+
+    fun cancelInteraction() {
+        debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
+        rotationAnimator?.cancel()
+        if (finger != -1) {
+            finger = -1
+            knobDrawable.onPressedStateChanged(false, 300)
+            parent?.requestDisallowInterceptTouchEvent(false)
+            listener?.onUserInteractionCancel()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) cancelInteraction()
+    }
+
     private fun handleTouch(event: MotionEvent): Boolean {
-        when (event.action) {
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
                 rotationAnimator?.cancel()
                 rotationAnimator = null
+                finger = event.getPointerId(0)
+                startRotation = knobRotation
+                rawRotation = knobRotation
+                rotationHistory.start(event.eventTime, rawRotation)
                 knobDrawable.onPressedStateChanged(true, 300)
                 lastMoveAngle = calculateAngle(event.x, event.y)
                 hapticAccumulator = 0f
@@ -859,15 +884,17 @@ class FelicityKnobView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                val i = event.findPointerIndex(finger)
+                if (i < 0) return true
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val currentAngle = calculateAngle(event.x, event.y)
-                var delta = currentAngle - lastMoveAngle
-                if (delta > 180f) delta -= 360f
-                if (delta < -180f) delta += 360f
-
-                val prevRotation = knobRotation
-                knobRotation = (knobRotation + delta).coerceIn(START, END)
+                val currentAngle = calculateAngle(event.getX(i), event.getY(i))
+                val delta = app.simple.felicity.decorations.GestureFilter.delta(lastMoveAngle, currentAngle)
                 lastMoveAngle = currentAngle
+                val prevRotation = knobRotation
+                rawRotation = (rawRotation + delta).coerceIn(START, END)
+                rotationHistory.record(event.eventTime, rawRotation)
+                knobRotation = rawRotation
+                if (knobRotation == prevRotation) return true
 
                 // Rotation tick haptics: accumulate travel and fire a light tick every HAPTIC_TICK_INTERVAL_DEG.
                 val actualDelta = knobRotation - prevRotation
@@ -898,34 +925,37 @@ class FelicityKnobView @JvmOverloads constructor(
                 }
 
                 val v = angleToValue(knobRotation)
-                labelText = listener?.onLabel(v) ?: ""
                 listener?.onRotate(v)
+                labelText = listener?.onLabel(v) ?: ""
                 listener?.onIncrement(abs(delta))
                 onKnobRotationChanged()
                 invalidate()
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == finger) cancelInteraction()
+            MotionEvent.ACTION_CANCEL -> cancelInteraction()
+            MotionEvent.ACTION_UP -> {
+                if (finger == -1) return true
                 knobDrawable.onPressedStateChanged(false, 300)
-                var finalValue = getKnobPosition()
-                // Snap to center (50 %) if within the snap threshold
-                if (centerSnapEnabled) {
-                    val centreAngle = valueToAngle(50f)
-                    if (abs(knobRotation - centreAngle) <= snapThreshold) {
-                        val wasAlreadyAtCentre = knobRotation == centreAngle
-                        animateTo(centreAngle)
-                        finalValue = 50f
-                        labelText = listener?.onLabel(finalValue) ?: ""
-                        listener?.onRotate(finalValue)
-                        if (!wasAlreadyAtCentre) vibrateHeavyTick()
-                    }
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val restored = rotationHistory.finish(event.eventTime, 3f)
+                val target = if (centerSnapEnabled && restored != startRotation &&
+                        abs(restored - valueToAngle(50f)) <= snapThreshold) valueToAngle(50f) else restored
+                if (target != knobRotation) {
+                    knobRotation = target
+                    listener?.onRotate(getKnobPosition())
+                    labelText = listener?.onLabel(getKnobPosition()) ?: ""
+                    onKnobRotationChanged()
+                    invalidate()
                 }
-                listener?.onUserInteractionEnd(finalValue)
-                return true
+                finger = -1
+                listener?.onUserInteractionEnd(getKnobPosition())
             }
         }
-        return false
+        return true
     }
+
+    private var startRotation = 0f
 
     /**
      * Converts a touch-event (x, y) to a knob angle in degrees, with 0° at 12 o'clock
@@ -934,6 +964,7 @@ class FelicityKnobView @JvmOverloads constructor(
     private fun calculateAngle(x: Float, y: Float): Float {
         val dx = x - cx
         val dy = cy - y // Y goes down on screen, so invert
+        if (dx * dx + dy * dy < 0.09f * minOf(cx, cy) * minOf(cx, cy)) return Float.NaN
         var angle = (-Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))).toFloat() + 90f
         if (angle > 180f) angle -= 360f
         return angle
@@ -942,20 +973,13 @@ class FelicityKnobView @JvmOverloads constructor(
     /**
      * Moves the knob to the given [volume] (0..100).
      *
-     * If [animate] is true the move is debounced and driven by a [ValueAnimator] using
-     * [OvershootInterpolator] on the first call and [DecelerateInterpolator] thereafter.
-     * If [animate] is false the knob snaps instantly.
-     *
-     * In either path a brief indicator-only glow pulse is fired via
-     * [BaseKnobDrawable.onProgrammaticPositionChanged] so the user can see the knob
-     * respond to an external volume change without the ring or arc elements lighting up.
-     * The pulse is skipped on the very first call (initial position setup) to avoid a
-     * spurious glow when the view first appears.
+     * Only subsequent programmatic updates may animate. Touch owns the knob until up or cancel.
      */
     fun setKnobPosition(volume: Float, animate: Boolean = true) {
-        if (animate) {
+        if (finger != -1) return
+        debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
+        if (animate && !firstPositionSet) {
             pendingVolume = volume
-            debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
             debounceRunnable = Runnable {
                 animateTo(valueToAngle(pendingVolume))
             }

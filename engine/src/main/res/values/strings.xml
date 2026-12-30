@@ -1,0 +1,5 @@
+<resources>
+    <string name="subsonic_play_error">Cannot stream this track. Check your connection and Subsonic settings, then retry.</string>
+    <string name="subsonic_downloads">Subsonic downloads</string>
+    <string name="subsonic_failed">Some tracks could not be downloaded. Check the connection and available storage.</string>
+</resources>

@@ -1670,7 +1670,12 @@ class FelicitySeekbar @JvmOverloads constructor(
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private val controlTouch = app.simple.felicity.decorations.ControlTouch(this)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+            controlTouch.dispatch(event, !useVerticalMode, ::handleControlTouch)
+
+    private fun handleControlTouch(event: MotionEvent): Boolean {
         // First pass events to gesture detector to catch double-tap
         consumedDoubleTap = false
         gestureDetector.onTouchEvent(event)
@@ -1685,106 +1690,54 @@ class FelicitySeekbar @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!isEnabled) return false
-                parent?.requestDisallowInterceptTouchEvent(true)
-                isDragging = true
                 downX = event.x
                 downY = event.y
-                downOnThumb = isPointOnThumb(downX, downY)
-                if (downOnThumb) {
-                    startPressRing(true)
-                } else {
-                    val hOut2 = horizontalOutset()
-                    val baseSafeInset2 = thumbWidthPx / 2f
-                    if (useVerticalMode) {
-                        val bottom = if (leftLabelAnimatedWidth > 0f) {
-                            height - paddingBottom - hOut2 - totalLabelReserve(leftLabelAnimatedWidth)
-                        } else {
-                            height - paddingBottom - hOut2 - baseSafeInset2
-                        }
-                        val top = if (rightLabelAnimatedWidth > 0f) {
-                            paddingTop + hOut2 + totalLabelReserve(rightLabelAnimatedWidth)
-                        } else {
-                            paddingTop + hOut2 + baseSafeInset2
-                        }
-                        if (stepMode && totalSteps() > 0) {
-                            val clamped = min(max(event.y, top), bottom)
-                            val fraction = if (bottom > top) (bottom - clamped) / (bottom - top) else 0f
-                            val newProgress = fractionToValue(fraction).coerceIn(minProgress, maxProgress)
-                            val tappedStep = progressToNearestStep(newProgress)
-                            if (tappedStep != currentStep) {
-                                currentStep = tappedStep
-                                snapToStep(currentStep, fromUser = true)
-                                notifyStepChanged(currentStep, true)
-                            }
-                            stepDragRawX = event.y.coerceIn(top, bottom)
-                        } else {
-                            val clamped = min(max(event.y, top), bottom)
-                            val fraction = if (bottom > top) (bottom - clamped) / (bottom - top) else 0f
-                            val newProgress = fractionToValue(fraction).coerceIn(minProgress, maxProgress)
-                            setProgress(newProgress, fromUser = true, animate = true)
-                        }
-                    } else {
-                        val tapLeft = if (leftLabelAnimatedWidth > 0f) {
-                            paddingLeft.toFloat() + hOut2 + totalLabelReserve(leftLabelAnimatedWidth)
-                        } else {
-                            paddingLeft.toFloat() + hOut2 + baseSafeInset2
-                        }
-                        val tapRight = if (rightLabelAnimatedWidth > 0f) {
-                            (width - paddingRight).toFloat() - hOut2 - totalLabelReserve(rightLabelAnimatedWidth)
-                        } else {
-                            (width - paddingRight).toFloat() - hOut2 - baseSafeInset2
-                        }
-                        if (stepMode && totalSteps() > 0) {
-                            val clamped = min(max(event.x, tapLeft), tapRight)
-                            val fraction = if (tapRight > tapLeft) (clamped - tapLeft) / (tapRight - tapLeft) else 0f
-                            val newProgress = fractionToValue(fraction).coerceIn(minProgress, maxProgress)
-                            val tappedStep = progressToNearestStep(newProgress)
-                            if (tappedStep != currentStep) {
-                                currentStep = tappedStep
-                                snapToStep(currentStep, fromUser = true)
-                                notifyStepChanged(currentStep, true)
-                            }
-                            stepDragRawX = event.x.coerceIn(tapLeft, tapRight)
-                        } else {
-                            val clamped = min(max(event.x, tapLeft), tapRight)
-                            val fraction = if (tapRight > tapLeft) (clamped - tapLeft) / (tapRight - tapLeft) else 0f
-                            val newProgress = fractionToValue(fraction).coerceIn(minProgress, maxProgress)
-                            setProgress(newProgress, fromUser = true, animate = true)
-                        }
-                    }
-                }
-                if (stepMode) {
-                    // init drag raw pos so elastic works from first move
-                    stepDragRawX = if (useVerticalMode) event.y else event.x
-                }
-                listener?.onStartTrackingTouch(this)
-                stepListener?.onStartTrackingTouch(this)
-                performClick()
+                isDragging = false
+                if (useVerticalMode) parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
-            MotionEvent.ACTION_MOVE -> if (isDragging) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!isDragging) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    isDragging = true
+                    progressAnimator?.cancel()
+                    springAnimation.cancel()
+                    downOnThumb = isPointOnThumb(downX, downY)
+                    if (downOnThumb) startPressRing(true)
+                    listener?.onStartTrackingTouch(this)
+                    stepListener?.onStartTrackingTouch(this)
+                    history.start(event.downTime, progressInternal)
+                }
                 updateFromTouch(event.x, event.y, true)
+                history.record(event.eventTime, progressInternal)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isDragging) {
-                    isDragging = false
+                val released = event.actionMasked == MotionEvent.ACTION_UP
+                if (isDragging && released) {
+                    val restored = history.finish(event.eventTime, (maxProgress - minProgress) * 0.015f)
+                    if (restored != progressInternal) setProgress(restored, fromUser = true)
                     if (stepMode) {
-                        // Spring-snap the thumb precisely to the current step on release
-                        stepDragRawX = 0f
                         snapToStep(currentStep, fromUser = true)
                         notifyStepChanged(currentStep, true)
                         stepListener?.onStopTrackingTouch(this)
                     }
                     listener?.onStopTrackingTouch(this)
+                    performClick()
                 }
+                stepDragRawX = 0f
+                isDragging = false
                 if (downOnThumb) startPressRing(false)
                 downOnThumb = false
                 parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                return true
             }
         }
-        return super.onTouchEvent(event)
+        return true
     }
+
+    private val history = app.simple.felicity.decorations.GestureFilter()
 
     override fun performClick(): Boolean {
         super.performClick()

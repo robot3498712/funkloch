@@ -1,5 +1,5 @@
 /*
- * player-bar.css — Felicity Web Player
+ * player-bar.css — Funkloch Web Player
  *
  * The right-side player pane that slides in when a song starts playing.
  * It occupies roughly 25% of the viewport width and contains:
@@ -194,7 +194,7 @@
     flex-shrink: 0;
 }
 
-.ctrl-btn .material-icons-round { font-size: 26px !important; }
+.ctrl-btn .icon { font-size: 26px !important; }
 .ctrl-btn:hover { color: var(--text-1); background: var(--hover); }
 .ctrl-btn:active { transform: scale(0.88); }
 
@@ -207,7 +207,7 @@
     box-shadow: 0 3px 16px var(--accent-glow);
 }
 
-.play-btn .material-icons-round { font-size: 28px !important; }
+.play-btn .icon { font-size: 28px !important; }
 .play-btn:hover { box-shadow: 0 5px 22px var(--accent-glow); }
 
 /* ==================== Volume Row ==================== */

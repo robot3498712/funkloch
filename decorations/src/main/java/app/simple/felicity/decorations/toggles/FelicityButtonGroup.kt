@@ -17,6 +17,8 @@ import android.os.Parcel
 import android.os.Parcelable
 import android.util.AttributeSet
 import android.util.TypedValue
+import kotlin.math.abs
+import android.view.ViewConfiguration
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -420,10 +422,19 @@ class FelicityButtonGroup @JvmOverloads constructor(
     // Touch handling
     // -------------------------------------------------------------------------
 
+    private var downX = 0f
+    private var downY = 0f
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled || buttons.isEmpty()) return false
-        if (event.action == MotionEvent.ACTION_UP) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            downX = event.x
+            downY = event.y
+        }
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        val tapped = abs(event.x - downX) <= slop && abs(event.y - downY) <= slop
+        if (event.actionMasked == MotionEvent.ACTION_UP && tapped) {
             val count = buttons.size
             val cellWidth = outerRect.width() / count
             val touchedIndex = ((event.x - outerRect.left) / cellWidth)

@@ -6,6 +6,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import app.simple.felicity.engine.extractors.AiffExtractor
+import app.simple.felicity.repository.subsonic.SongUri
 
 @UnstableApi
 class AppExtractorsFactory : ExtractorsFactory {
@@ -15,11 +16,15 @@ class AppExtractorsFactory : ExtractorsFactory {
         setConstantBitrateSeekingAlwaysEnabled(true)
     }
 
+    // Estimating seek positions reads many seconds ahead, and a live stream cannot seek anyway.
+    private val radioFactory = DefaultExtractorsFactory()
+
     override fun createExtractors(): Array<Extractor> {
         return defaultFactory.createExtractors() + AiffExtractor()
     }
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
-        return defaultFactory.createExtractors(uri, responseHeaders) + AiffExtractor()
+        val factory = if (SongUri.parse(uri.toString())?.radio == true) radioFactory else defaultFactory
+        return factory.createExtractors(uri, responseHeaders) + AiffExtractor()
     }
 }

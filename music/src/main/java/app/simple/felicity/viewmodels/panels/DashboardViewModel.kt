@@ -131,6 +131,8 @@ class DashboardViewModel @Inject constructor(
         if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_RECENTLY_PLAYED))
             panels.add(Panel(R.string.recently_played, R.drawable.ic_history_16dp))
 
+        if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_SUBSONIC))
+            panels.add(Panel(R.string.subsonic, R.drawable.ic_cloud_16dp))
         if (UserInterfacePreferences.isPanelVisible(UserInterfacePreferences.PANEL_VISIBLE_MOST_PLAYED))
             panels.add(Panel(R.string.most_played, R.drawable.ic_equalizer_16dp))
 

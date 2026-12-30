@@ -1,5 +1,7 @@
 package app.simple.felicity.extensions.fragments
 
+import app.simple.felicity.repository.subsonic.SongUri
+import app.simple.felicity.repository.subsonic.SubsonicStore
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Typeface
@@ -24,6 +26,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -49,6 +52,7 @@ import app.simple.felicity.dialogs.lyrics.Lyrics.Companion.showLyrics
 import app.simple.felicity.dialogs.playlists.AddToPlaylistDialog.Companion.showAddToPlaylistDialog
 import app.simple.felicity.dialogs.songs.ShuffleDialog.Companion.showShuffleDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
+import app.simple.felicity.extensions.activities.BaseActivity
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayload
 import app.simple.felicity.interfaces.MiniPlayerPolicy
@@ -162,7 +166,7 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            MediaPlaybackManager.songSeekPositionFlow.collect { position ->
+            MediaPlaybackManager.songSeekPositionFlow.flowWithLifecycle(viewLifecycleOwner.lifecycle).collect { position ->
                 onSeekChanged(position)
             }
         }
@@ -196,6 +200,13 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
         }
     }
 
+    protected fun withPlayback(action: () -> Unit) {
+        val owner = viewLifecycleOwner
+        (requireActivity() as BaseActivity).ensureServiceRunning {
+            if (owner.lifecycle.currentState != Lifecycle.State.DESTROYED) action()
+        }
+    }
+
     protected fun setMediaItems(songs: List<Audio>, position: Int = 0) {
         // If even one song is in the basket already, this tap is a selection action, not a play
         // action. Toggle the tapped song in or out of the basket and call it a day.
@@ -205,13 +216,17 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
             return
         }
 
+        withPlayback { playMediaItems(songs, position) }
+    }
+
+    private fun playMediaItems(songs: List<Audio>, position: Int) {
         val currentSong = MediaPlaybackManager.getCurrentSong()
-        val requestedSong = songs.getOrNull(position)
+        val requestedSong = songs.getOrNull(position) ?: return
         val isSameQueue = MediaPlaybackManager.isSameQueue(songs)
-        val isSameSong = currentSong != null && requestedSong != null && currentSong.id == requestedSong.id
+        val isSameSong = currentSong != null && currentSong.id == requestedSong.id
 
         when {
-            isSameQueue && isSameSong -> {
+            isSameQueue && position == MediaPlaybackManager.getCurrentSongPosition() -> {
                 // Case 1: Same queue, same song — just open the player
                 openDefaultPlayer().also {
                     /**
@@ -222,13 +237,14 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                     MediaPlaybackManager.startPlayingIfPaused()
                 }
             }
-            isSameQueue && !isSameSong -> {
+            isSameQueue -> {
                 // Case 4: Same queue but different song — user tapped explicitly, always play.
                 MediaPlaybackManager.updatePosition(position, forcePlay = true)
             }
             isSameSong -> {
                 // Case 2: Same song playing but queue is different — update queue silently and open player
-                updateQueueSilently(songs, position)
+                MediaPlaybackManager.updateQueueSilently(songs, position)
+                MediaPlaybackManager.startPlayingIfPaused()
             }
             else -> {
                 // Case 3: Different queue and different song — default behavior.
@@ -239,7 +255,6 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                     confirmQueueReplacement(
                             onReplace = {
                                 MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
-                                createSongHistoryDatabase(songs)
                                 showMiniPlayer()
                             },
                             insertAndPlay = {
@@ -247,7 +262,7 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                                 showMiniPlayer()
                             },
                             onMoveToEmptyQueue = {
-                                moveToEmptyQueueAndPlay(songs, position)
+                                withPlayback { moveToEmptyQueueAndPlay(songs, position) }
                             },
                             onPlayNext = {
                                 MediaPlaybackManager.playNext(songs[position])
@@ -262,7 +277,6 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                 }
 
                 MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
-                createSongHistoryDatabase(songs)
             }
         }
 
@@ -343,6 +357,7 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
      */
     private fun moveToEmptyQueueAndPlay(songs: List<Audio>, position: Int) {
         // Capture main-thread-only state (media controller reads) before hopping to IO.
+        val revision = MediaPlaybackManager.queueRevision
         val currentQueueId = MediaPlaybackManager.getActiveQueueId()
         val currentSongs = MediaPlaybackManager.getSongs()
         val currentPosition = MediaPlaybackManager.getCurrentSongPosition()
@@ -359,18 +374,19 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
             val emptySlot = PlaybackStateManager.findFirstEmptySlot(db, excludeQueueId = currentQueueId)
 
             withContext(Dispatchers.Main) {
-                if (emptySlot != null) {
-                    MediaPlaybackManager.setActiveQueueId(emptySlot)
-                    MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
-                    createSongHistoryDatabase(songs)
-                    showWarning(getString(R.string.moved_to_empty_queue, emptySlot + 1))
-                } else {
-                    // Every slot is already occupied — nothing left to do but replace, same as before.
-                    MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
-                    createSongHistoryDatabase(songs)
-                    showWarning(getString(R.string.no_empty_queue_available))
+                withPlayback {
+                    if (revision != MediaPlaybackManager.queueRevision) return@withPlayback
+                    if (emptySlot != null) {
+                        MediaPlaybackManager.setActiveQueueId(emptySlot)
+                        MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
+                        showWarning(getString(R.string.moved_to_empty_queue, emptySlot + 1))
+                    } else {
+                        // Every slot is already occupied — nothing left to do but replace, same as before.
+                        MediaPlaybackManager.setSongs(songs, position, autoPlay = true)
+                        showWarning(getString(R.string.no_empty_queue_available))
+                    }
+                    showMiniPlayer()
                 }
-                showMiniPlayer()
             }
         }
     }
@@ -384,7 +400,6 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
      */
     protected fun setMediaItemWithSeek(audio: Audio, startPositionMs: Long) {
         MediaPlaybackManager.setSongs(listOf(audio), 0, startPositionMs = startPositionMs, autoPlay = true)
-        createSongHistoryDatabase(listOf(audio))
         showMiniPlayer()
     }
 
@@ -395,7 +410,6 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
     protected fun shuffleMediaItems(songs: List<Audio>) {
         val shuffled = smartShuffle(songs, { it.artist ?: "" }).toMutableList()
         MediaPlaybackManager.setSongs(shuffled, 0, autoPlay = true)
-        createSongHistoryDatabase(shuffled)
     }
 
     protected fun openDefaultPlayer() {
@@ -405,39 +419,6 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
             else -> SimplePlayer.newInstance()
         }
         openFragment(player, BasePlayerFragment.TAG)
-    }
-
-    private fun updateQueueSilently(songs: List<Audio>, position: Int) {
-        MediaPlaybackManager.updateQueueSilently(songs, position)
-        createSongHistoryDatabase(songs)
-    }
-
-    private fun createSongHistoryDatabase(songs: List<Audio>) {
-        val seek = MediaPlaybackManager.getSeekPosition()
-        val shuffleEnabled = ShufflePreferences.isShuffleEnabled()
-
-        // Save the original (unshuffled) queue with the index pointing to the current song
-        // inside that original order, so a restore can re-apply shuffle from a clean starting point.
-        val queueToSave = MediaPlaybackManager.getOriginalQueue().takeIf { it.isNotEmpty() } ?: songs
-        val currentSong = MediaPlaybackManager.getCurrentSong()
-        val idx = if (currentSong != null) {
-            queueToSave.indexOfFirst { it.id == currentSong.id }.coerceAtLeast(0)
-        } else {
-            MediaPlaybackManager.getCurrentSongPosition()
-        }
-
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            val audioDatabase = AudioDatabase.getInstance(requireContext())
-            PlaybackStateManager.savePlaybackState(
-                    db = audioDatabase,
-                    queueHash = queueToSave.map { it.hash },
-                    index = idx,
-                    position = seek,
-                    shuffle = shuffleEnabled,
-                    repeat = 0,
-                    activeQueueId = MediaPlaybackManager.getActiveQueueId()
-            )
-        }
     }
 
     protected fun requireHiddenMiniPlayer() {
@@ -759,6 +740,14 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                     childFragmentManager.showPlaybackInfo(audio).also { dismiss() }
                 }
 
+                if (audio.uri.contains(".subsonic/song/")) {
+                    binding.editMetadata.visibility = View.GONE
+                    if (!audio.isAvailable) {
+                        binding.goToArtist.visibility = View.GONE
+                        binding.goToAlbum.visibility = View.GONE
+                    }
+                    binding.delete.visibility = if (audio.isAvailable) View.VISIBLE else View.GONE
+                }
                 binding.editMetadata.setOnClickListener {
                     openFragment(MetadataEditor.newInstance(audio), MetadataEditor.TAG)
                     dismissImmediately()
@@ -935,6 +924,10 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
                     }
                 }
 
+                if (SongUri.parse(audio.uri, requireContext().packageName) != null) {
+                    SubsonicStore.remove(requireContext(), audio)
+                    return@launch
+                }
                 // Step 2: Delete the audio file itself. Audio is stored as a SAF content URI,
                 // so we use DocumentsContract.deleteDocument instead of File.delete().
                 val audioUri = audio.uri.toUri()

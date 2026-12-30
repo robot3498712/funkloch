@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Felicity</string>
-    <string name="app_name_full" translatable="false">Felicity Music Player</string>
+    <string name="app_name" translatable="false">Funkloch</string>
+    <string name="app_name_full" translatable="false">Funkloch</string>
     <string name="over_scroll_behavior" translatable="false">app.simple.felicity.decorations.behaviors.OverScrollBehavior</string>
     <string name="github" translatable="false">GitHub</string>
     <string name="progress" translatable="false">%d%%</string>
@@ -21,7 +21,6 @@
     <string name="miller" translatable="false">Miller</string>
     <string name="lrc_timestamp_hint" translatable="false">00:00.000</string>
     <string name="aaudio_enabled" translatable="false">AAudio</string>
-    <string name="gumroad" translatable="false">Gumroad</string>
     <string name="oboe" translatable="false">Oboe</string>
     <string name="audiotrack" translatable="false">AudioTrack</string>
     <string name="GEQ" translatable="false">GEQ</string>
@@ -47,7 +46,6 @@
     <string name="format_approx_ms" translatable="false">~%1$d ms</string>
     <string name="format_io_rate" translatable="false">%1$s ➔ %2$s</string>
     <string name="format_bit_depth_io" translatable="false">In: %1$d-bit  Out: %2$d-bit</string>
-    <string name="telegram_channel" translatable="false">Telegram Channel</string>
     <string name="dsp" translatable="false">DSP</string>
     <string name="dsp_score" translatable="false">DSP: %1$d</string>
 
@@ -58,7 +56,6 @@
     <string name="_5x" translatable="false">5x</string>
     <string name="_6x" translatable="false">6x</string>
     <string name="uri" translatable="false">URI</string>
-    <string name="play_store" translatable="false">Play Store</string>
 
     <string name="year_hint" translatable="false">YYYY</string>
     <string name="track_number_hint" translatable="false">e.g. 1</string>
@@ -84,4 +81,7 @@
     <string name="fft_resolution_ultra" translatable="false">Ultra (4096)</string>
     <string name="q_factor" translatable="false">Q Factor</string>
     <string name="dac_warning_summary" translatable="false">USB DAC driver is still experimental and not all DACs are supported yet. Current coverage sits around 70–80% and if any issue arise please open an issue on GitHub mentioning your DAC model.</string>
+    <string name="fork_credit" translatable="false">Based on Felicity by Hamza417</string>
+    <string name="fork_license" translatable="false">Licence</string>
+    <string name="fork_source" translatable="false">Funkloch source code</string>
 </resources>

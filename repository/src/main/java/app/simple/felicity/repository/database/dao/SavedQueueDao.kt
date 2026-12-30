@@ -28,6 +28,9 @@ interface SavedQueueDao {
     @Query("SELECT * FROM saved_queue WHERE queue_id = :queueId ORDER BY queue_pos ASC")
     suspend fun getQueue(queueId: Int): List<SavedQueueEntry>
 
+    @Query("UPDATE saved_queue SET last_position = :position, last_seek = :seek, last_used = :timestamp WHERE queue_id = :queueId")
+    suspend fun updatePosition(queueId: Int, position: Int, seek: Long, timestamp: Long)
+
     /**
      * Joins the saved queue against the audio table and returns full Audio rows
      * in the original queue order. Only tracks still present in the library are

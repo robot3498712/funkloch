@@ -844,6 +844,12 @@ public class Audio implements Parcelable {
     public Audio copy() {
         Audio audio = new Audio();
         audio.setName(getName());
+        audio.setAvailable(isAvailable());
+        audio.setTitleNormalized(getTitleNormalized());
+        audio.setArtistNormalized(getArtistNormalized());
+        audio.setAlbumNormalized(getAlbumNormalized());
+        audio.setGenreNormalized(getGenreNormalized());
+        audio.setComposerNormalized(getComposerNormalized());
         audio.setId(getId());
         audio.setHash(getHash());
         audio.setTitle(getTitle());

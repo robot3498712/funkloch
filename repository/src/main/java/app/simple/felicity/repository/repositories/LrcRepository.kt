@@ -1,5 +1,6 @@
 package app.simple.felicity.repository.repositories
 
+import app.simple.felicity.repository.subsonic.SongUri
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -73,6 +74,9 @@ class LrcRepository @Inject constructor(
      *         when the input is not a valid SAF tree document URI.
      */
     private fun siblingUri(audioUri: String, extension: String): Uri? {
+        SongUri.parse(audioUri, context.packageName)?.let {
+            return Uri.fromFile(java.io.File(context.filesDir, "subsonic-lyrics/" + it.hash + "." + extension))
+        }
         return try {
             val uri = audioUri.toUri()
             if (!DocumentsContract.isDocumentUri(context, uri)) return null
@@ -100,6 +104,7 @@ class LrcRepository @Inject constructor(
      */
     private fun siblingExists(audioUri: String, extension: String): Boolean {
         val uri = siblingUri(audioUri, extension) ?: return false
+        if (uri.scheme == "file") return java.io.File(requireNotNull(uri.path)).isFile
         return try {
             context.contentResolver.query(
                     uri,
@@ -129,6 +134,12 @@ class LrcRepository @Inject constructor(
     private fun writeSibling(audioUri: String, extension: String, content: String): Uri? {
         return try {
             val targetUri = siblingUri(audioUri, extension) ?: return null
+            if (targetUri.scheme == "file") {
+                val file = java.io.File(requireNotNull(targetUri.path))
+                file.parentFile?.mkdirs()
+                file.writeText(content)
+                return targetUri
+            }
 
             if (siblingExists(audioUri, extension)) {
                 // File is already there — just truncate and overwrite, no need to create.
@@ -172,6 +183,11 @@ class LrcRepository @Inject constructor(
      * Quietly does nothing if the sidecar does not exist yet.
      */
     private fun deleteSibling(audioUri: String, extension: String) {
+        val target = siblingUri(audioUri, extension)
+        if (target?.scheme == "file") {
+            java.io.File(requireNotNull(target.path)).delete()
+            return
+        }
         try {
             if (!siblingExists(audioUri, extension)) {
                 Log.d(TAG, "No .$extension sidecar to delete for: $audioUri")
@@ -265,7 +281,7 @@ class LrcRepository @Inject constructor(
 
                 val request = Request.Builder()
                     .url(urlBuilder.build())
-                    .header("User-Agent", AppConstants.MUSIC_BRAINZ_USER_AGENT)
+                    .header("User-Agent", AppConstants.HTTP_USER_AGENT)
                     .build()
 
                 client.newCall(request).execute().use { response ->
@@ -306,7 +322,7 @@ class LrcRepository @Inject constructor(
 
                 val request = Request.Builder()
                     .url(urlBuilder.build())
-                    .header("User-Agent", AppConstants.MUSIC_BRAINZ_USER_AGENT)
+                    .header("User-Agent", AppConstants.HTTP_USER_AGENT)
                     .build()
 
                 client.newCall(request).execute().use { response ->
@@ -351,7 +367,7 @@ class LrcRepository @Inject constructor(
 
                 val request = Request.Builder()
                     .url(urlBuilder.build())
-                    .header("User-Agent", AppConstants.MUSIC_BRAINZ_USER_AGENT)
+                    .header("User-Agent", AppConstants.HTTP_USER_AGENT)
                     .build()
 
                 client.newCall(request).execute().use { response ->

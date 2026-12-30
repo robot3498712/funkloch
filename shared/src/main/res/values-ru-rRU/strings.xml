@@ -146,7 +146,7 @@
     <string name="setup">Настройка</string>
     <string name="shadow_effect_summary">Переключение эффектов тени для некоторых иконок и обложек альбомов в приложении.</string>
     <string name="rounded_corners">Скруглить углы</string>
-    <string name="desc_data_collect">Felicity не собирает никаких данных.</string>
+    <string name="desc_data_collect">Funkloch не собирает никаких данных.</string>
     <string name="desc_setup">Прежде чем продолжить, рекомендуется выполнить необходимые действия, чтобы убедиться в работоспособности всех функций приложения.</string>
     <string name="required">Требуется</string>
     <string name="granted">Разрешено</string>
@@ -171,7 +171,7 @@
     <string name="delete_audio_summary">%1$s будет безвозвратно удалён из хранилища.</string>
     <string name="gapless_playback">Непрерывное воспроизведение</string>
     <string name="gapless_playback_summary">Воспроизводить аудиофайлы без пауз между треками.</string>
-    <string name="high_resolution_output_summary">"Включить режим Hi-Res (32-бит Float) вместо стандартного 16-битного режима. Требуется поддержка со стороны устройства, иначе качество звука может снизиться."</string>
+    <string name="high_resolution_output_summary">Hi-Res полезен только для источников свыше 16 бит, например FLAC 24 бит. Для MP3 и Opus преимуществ нет.</string>
     <string name="audio_information">Сведения об аудио</string>
     <string name="playback_info">Информация о воспроизведении</string>
     <string name="played">Прослушано</string>
@@ -270,14 +270,18 @@
     <string name="tape_saturation">Ленточное насыщение</string>
     <string name="pitch">Тональность</string>
     <string name="playback_speed">Скорость</string>
-    <string name="auto_replay_gain">Авто Replay Gain</string>
-    <string name="auto_replay_gain_summary">Автоматически применяет значение громкости из тегов ReplayGain каждого трека при начале воспроизведения. Регулятор Replay Gain в эквалайзере по-прежнему работает поверх этого.</string>
+    <string name="auto_replay_gain">Выравнивать громкость</string>
+    <string name="estimated_gain">%1$s (оценка)</string>
+    <string name="auto_replay_gain_summary">Воспроизводит песни примерно с одинаковой громкостью. Песни без данных о громкости измеряются на этом телефоне в фоне.</string>
+    <string name="loudness_progress">Измерено песен: %1$d из %2$d.</string>
+    <string name="measured_gain">%1$s (измерено)</string>
+    <string name="live_gain">%1$s (на лету)</string>
     <string name="replay_gain_mode">Режим Replay Gain</string>
-    <string name="replay_gain_mode_summary">Выбор между использованием тега громкости для отдельного трека или для альбома целиком.</string>
+    <string name="replay_gain_mode_summary">Трек – Выравнивает громкость треков. Удобно в дороге. Альбом – Сохраняет разницу в громкости треков альбома.</string>
     <string name="replay_gain_track">Трек</string>
-    <string name="replay_gain_track_summary">Использует значение громкости из тегов ReplayGain отдельного трека.</string>
+    <string name="replay_gain_track_summary">Выравнивает громкость треков. Удобно в дороге.</string>
     <string name="replay_gain_album">Альбом</string>
-    <string name="replay_gain_album_summary">Использует значение громкости из тегов ReplayGain альбома для каждого трека.</string>
+    <string name="replay_gain_album_summary">Сохраняет разницу в громкости треков альбома.</string>
     <string name="reverb">Реверберация</string>
     <string name="reverb_mix">Микс</string>
     <string name="reverb_fade">Затухание</string>
@@ -356,24 +360,6 @@
     <string name="about">О приложении</string>
     <string name="about_desc">Общая информация и сведения о версии.</string>
     <string name="version">Версия</string>
-    <string name="socials">Социальные сети</string>
-    <string name="telegram_channel_summary">Присоединяйтесь к Telegram-каналу приложения, чтобы быть в курсе всех обновлений.</string>
-    <string name="enter_license_key">Введите лицензионный ключ</string>
-    <string name="enter_license_key_summary">Введите лицензионный ключ, приобретённый на Gumroad.</string>
-    <string name="purchase">Купить</string>
-    <string name="purchase_desc">Купить и активировать полную версию приложения.</string>
-    <string name="verify">Проверить</string>
-    <string name="verifying_license">Проверка лицензии</string>
-    <string name="trial">Пробный период</string>
-    <string name="trial_period_summary">Осталось %1$d дн. пробного периода.</string>
-    <!-- Trial expired dialog strings -->
-    <string name="trial_expired">Пробный период истек</string>
-    <string name="trial_expired_message">Ваш пробный период закончился. Приобретите полную версию, чтобы продолжить пользоваться Felicity без ограничений.</string>
-    <string name="grace_period_expired_message">Все дополнительные запуски использованы. Пожалуйста, приобретите приложение, чтобы продолжить прослушивание.</string>
-    <string name="purchase_now">Купить сейчас</string>
-    <string name="purchase_later">Куплю позже</string>
-    <string name="grace_launches_used">Использовано %1$d из %2$d пробных запусков.</string>
-    <!-- Play Store purchase screen strings -->
     <string name="simple_ui_desc">Простой и лаконичный интерфейс плеера, подходящий большинству пользователей.</string>
     <string name="faded_ui_desc">Размытая обложка альбома с эффектом погружения. Лучше всего смотрится в тёмных темах.</string>
     <string name="sync_adjust_desc">Изменение синхронизации здесь обновит временны́е метки непосредственно в LRC-файле.</string>
@@ -395,7 +381,6 @@
     <string name="server_unknown_ip">неизвестный-ip</string>
     <string name="stroke_around_miniplayer_summary">Добавить тёмную рамку вокруг мини-плеера для лучшей видимости.</string>
     <string name="darker_miniplayer_shadow_summary">Заменить системную тень на мягкое цветное свечение в акцентном цвете.</string>
-    <string name="support_development_summary">Купить лицензионный ключ на Gumroad.</string>
     <!-- Equalizer Presets -->
     <string name="save_preset">Сохранить пресет</string>
     <string name="preset_name_hint">Название пресета…</string>
@@ -415,7 +400,6 @@
     <string name="dividers_summary">Добавить линии-разделители в списках.</string>
     <string name="like_icon">Иконка лайка</string>
     <string name="like_icon_summary">Заменить значок сердца для избранного на значок большого пальца.</string>
-    <string name="trial_period">Пробный период</string>
     <string name="cache">Кэш</string>
     <string name="clear_image_cache">Очистить кэш изображений</string>
     <string name="clear_image_cache_summary">Очистить весь кэш изображений. Кэш будет воссоздан. Используйте, если видите неверные обложки.</string>
@@ -469,9 +453,6 @@
     <string name="no_bookmarks">Закладок пока нет</string>
     <string name="bookmark_too_close">Рядом уже есть закладка</string>
     <string name="bookmark_at">Закладка на %1$s</string>
-    <string name="play_store_foss_purchase_info">Версия FOSS этого приложения не поддерживает покупки через Google Play. Для покупки установите версию из Google Play Store.</string>
-    <string name="playstore_link">Ссылка на Play Store</string>
-    <string name="playstore_link_summary">Открыть страницу приложения в Play Store.</string>
     <string name="disable_equalizer">Отключить эквалайзер</string>
     <string name="enable_equalizer">Включить эквалайзер</string>
     <string name="show_lyrics_summary">Показать одну строку текстов песен на экране плеера.</string>

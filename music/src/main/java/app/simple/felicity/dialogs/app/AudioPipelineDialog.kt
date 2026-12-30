@@ -15,6 +15,7 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
+import app.simple.felicity.engine.audio.GainSource
 import app.simple.felicity.R
 import app.simple.felicity.databinding.DialogAudioStateSnapshotBinding
 import app.simple.felicity.decorations.popups.SharedDialogPopup
@@ -156,18 +157,18 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
                 val midStr = getString(R.string.format_hz, snapshot.outputSampleRate)
                 val outStr = getString(R.string.format_hz, snapshot.deviceSampleRate)
-                "$inStr ➔ $midStr (Felicity) ➔ $outStr (HAL)"
+                "$inStr ➔ $midStr (Funkloch) ➔ $outStr (HAL)"
             }
             swResampling -> {
                 if (snapshot.inputSampleRate != snapshot.outputSampleRate && usbAdaptiveResampling) {
                     val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
                     val midStr = getString(R.string.format_hz, snapshot.outputSampleRate)
                     val outStr = getString(R.string.format_hz, snapshot.deviceSampleRate)
-                    "$inStr ➔ $midStr ➔ $outStr (Felicity Resampler)"
+                    "$inStr ➔ $midStr ➔ $outStr (Funkloch Resampler)"
                 } else {
                     val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
                     val outStr = if (usbAdaptiveResampling) getString(R.string.format_hz, snapshot.deviceSampleRate) else getString(R.string.format_hz, snapshot.outputSampleRate)
-                    "$inStr ➔ $outStr (Felicity Resampler)"
+                    "$inStr ➔ $outStr (Funkloch Resampler)"
                 }
             }
             hwResampling -> {
@@ -250,7 +251,15 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
 
         binding.valueAppliedRg.text = createSpannedString(
                 getString(R.string.applied_rg),
-                if (snapshot.appliedReplayGainDb != 0f) getString(R.string.format_db, snapshot.appliedReplayGainDb) else "—")
+                if (snapshot.replayGainEnabled) {
+                    val db = getString(R.string.format_db, snapshot.appliedReplayGainDb)
+                    when (snapshot.replayGainSource) {
+                        GainSource.MEASURED -> getString(R.string.measured_gain, db)
+                        GainSource.ESTIMATED -> getString(R.string.estimated_gain, db)
+                        GainSource.LIVE -> getString(R.string.live_gain, db)
+                        else -> db
+                    }
+                } else "—")
 
         binding.valueBuffers.text = createSpannedString(
                 getString(R.string.buffers),

@@ -31,6 +31,7 @@ object LyricsMetaHelper {
      * @return The embedded lyrics string if found, or null if the file has none.
      */
     fun extractEmbeddedLyrics(context: Context, audioUri: String): String? {
+        if (audioUri.startsWith("content://" + context.packageName + ".subsonic/")) return null
         return try {
             val uri = audioUri.toUri()
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->

@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * app.js — Felicity Web Player
+ * app.js — Funkloch Web Player
  *
  * Navigation logic: switching between the dashboard and the library screens,
  * drill-down into albums/artists/genres, the back button, live search
@@ -51,7 +51,7 @@ async function goDashboard() {
  */
 function updateViewToggle() {
     const mode = drillItem ? drillViewMode : (viewMode[section] || "list");
-    viewToggleIcon.textContent = mode === "list" ? "grid_view" : "view_list";
+    setIcon(viewToggleIcon, mode === "list" ? "grid_view" : "view_list");
     viewToggle.title = mode === "list" ? "Switch to grid view" : "Switch to list view";
 }
 
@@ -174,10 +174,10 @@ searchInput.addEventListener("input", () => {
 viewToggle.addEventListener("click", () => {
     if (drillItem) {
         drillViewMode = drillViewMode === "list" ? "grid" : "list";
-        localStorage.setItem("felicity_drillViewMode", drillViewMode);
+        localStorage.setItem("funkloch_drillViewMode", drillViewMode);
     } else {
         viewMode[section] = viewMode[section] === "list" ? "grid" : "list";
-        localStorage.setItem("felicity_viewMode", JSON.stringify(viewMode));
+        localStorage.setItem("funkloch_viewMode", JSON.stringify(viewMode));
     }
     updateViewToggle();
     renderContent(true);
