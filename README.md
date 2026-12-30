@@ -10,6 +10,10 @@ The app has no time limit, activation keys, store purchases or promotional links
 
 Use JDK 21, Android SDK 37 and the Android native build tools. Run `./gradlew :music:assembleFossDebug` (`gradlew.bat :music:assembleFossDebug` on Windows). The APK is under `music/build/outputs/apk/foss/debug/` and requires Android 10 or later.
 
+## Contributing
+
+Contributions are welcome. Open an issue or a pull request.
+
 ## Licence
 
 [AGPL-3.0](LICENSE)

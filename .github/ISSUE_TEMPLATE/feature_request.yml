@@ -8,12 +8,8 @@ body:
         attributes:
             value: |
                 Thanks for suggesting a feature! Please provide as much detail as possible.
-                
-                Some code of conducts to adhere to when submitting a feature request:
-                - Do not merge multiple feature requests into one single issue. Create separate issues for each feature requests you have.
-                - Do not offer financial or material compensation in exchange for a feature request. This also includes offering to pay for the license once the feature has been implemented.
-                - Do not make a personal request for a feature that is not relevant to the project or to the wide range of users.
-                  If your feature request starts with _I want this_ or _I need this_, it is likely a personal request and should not be submitted.
+
+                One feature per issue, please.
 
     -   type: checkboxes
         id: confirmation
@@ -22,8 +18,6 @@ body:
             description: |
                 Please confirm the following:
             options:
-                -   label: I have read the [Code of Conduct](https://github.com/robot3498712/funkloch/blob/HEAD/CODE_OF_CONDUCT.md)
-                    required: true
                 -   label: I have searched the existing issues
                     required: true
 
