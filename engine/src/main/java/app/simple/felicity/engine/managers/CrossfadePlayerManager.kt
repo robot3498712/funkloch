@@ -214,7 +214,7 @@ class CrossfadePlayerManager(
         if (crossfadeDurationMs > 0 && active.player.isPlaying) {
             mainHandler.postDelayed(tickRunnable, TICK_MS)
         } else {
-            invalidatePreroll()
+            finishManualRequest()
         }
     }
 
@@ -369,7 +369,7 @@ class CrossfadePlayerManager(
             if (!isActive()) return
             if (!playWhenReady) {
                 val st = state
-                if (st is State.Prerolling && st.manual) invalidatePreroll()
+                if (st is State.Prerolling && st.manual) finishManualRequest()
                 abortCrossfade()
             }
             eventListener?.onPlayWhenReadyChanged(playWhenReady, reason)
@@ -445,7 +445,8 @@ class CrossfadePlayerManager(
     // Monitoring
     // ---------------------------------------------------------------------------------------------
 
-    private fun MediaItem?.isEpisode() = this?.localConfiguration?.uri?.lastPathSegment?.endsWith("." + SongUri.PODCAST) == true
+    /** Podcasts never fade. Stations neither: the old one would play on until the new one has connected. */
+    private fun MediaItem?.neverFades() = SongUri.parse(this?.localConfiguration?.uri?.toString())?.let { it.radio || it.podcast } == true
 
     private fun tick() {
         val st = state
@@ -473,7 +474,7 @@ class CrossfadePlayerManager(
                 !out.pauseAtEndOfMediaItems &&
                 out.repeatMode != Player.REPEAT_MODE_ONE &&
                 next != C.INDEX_UNSET &&
-                !out.currentMediaItem.isEpisode() && !out.getMediaItemAt(next).isEpisode()
+                !out.currentMediaItem.neverFades() && !out.getMediaItemAt(next).neverFades()
         if (!crossfadeAllowed) {
             invalidatePreroll()
             return
@@ -555,6 +556,14 @@ class CrossfadePlayerManager(
             idle.decoderEvent = null
             idle.formatEvent = null
         }
+    }
+
+    /** Like [invalidatePreroll], but a skip that was still waiting happens now, without a fade. */
+    private fun finishManualRequest() {
+        val target = pendingManualIndex()
+        invalidatePreroll()
+        val player = active.player
+        if (target in 0 until player.mediaItemCount) player.seekToDefaultPosition(target)
     }
 
     private fun copySettings(from: ExoPlayer, to: ExoPlayer) {
@@ -768,7 +777,19 @@ class CrossfadePlayerManager(
                 if (requestCrossfadeTo(mediaItemIndex)) return
             }
 
+            invalidatePreroll()
             super.seekTo(mediaItemIndex, positionMs)
+        }
+
+        // A skip still waiting belongs to the old queue.
+        override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+            invalidatePreroll()
+            super.setMediaItems(mediaItems, startIndex, startPositionMs)
+        }
+
+        override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+            invalidatePreroll()
+            super.setMediaItems(mediaItems, resetPosition)
         }
 
         override fun getCurrentMediaItemIndex(): Int {
@@ -818,7 +839,7 @@ class CrossfadePlayerManager(
         val cur = active.player
         if (!cur.playWhenReady) return false
         if (targetIndex == C.INDEX_UNSET || targetIndex < 0 || targetIndex >= cur.mediaItemCount) return false
-        if (cur.currentMediaItem.isEpisode() || cur.getMediaItemAt(targetIndex).isEpisode()) {
+        if (cur.currentMediaItem.neverFades() || cur.getMediaItemAt(targetIndex).neverFades()) {
             invalidatePreroll()
             return false
         }
@@ -843,7 +864,10 @@ class CrossfadePlayerManager(
             return true
         }
 
-        if (cur.playbackState != Player.STATE_READY) return false
+        if (cur.playbackState != Player.STATE_READY) {
+            invalidatePreroll()
+            return false
+        }
 
         val mediaId = cur.getMediaItemAt(targetIndex).mediaId
         val request = State.Prerolling(

@@ -503,23 +503,10 @@ object MediaPlaybackManager {
 
             val controller = mediaController?.takeIf { it.isConnected }
             if (controller != null) {
-                val oldCount = controller.mediaItemCount
-
-                /**
-                 * When the player already has items loaded we can surgically replace them
-                 * using replaceMediaItems, which keeps the decoder pipeline alive and avoids
-                 * the full prepare() stall. We still need prepare() for the very first load
-                 * (oldCount == 0) because the player has never been initialized yet.
-                 */
-                // Set the episode and index together so a follow-up seek cannot undo its resume.
-                if (oldCount > 0 && SongUri.parse(prep.activeQueue[prep.clampedPosition].uri)?.podcast != true) {
-                    controller.replaceMediaItems(0, oldCount, prep.mediaItems)
-                    controller.seekTo(prep.clampedPosition, startPositionMs)
-                    controller.prepareIfIdle()
-                } else {
-                    controller.setMediaItems(prep.mediaItems, prep.clampedPosition, startPositionMs)
-                    controller.prepare()
-                }
+                // Queue and position go in together. Replacing the items and then seeking would start
+                // the first item, and the seek could fade over from it or get lost.
+                controller.setMediaItems(prep.mediaItems, prep.clampedPosition, startPositionMs)
+                controller.prepare()
 
                 if (autoPlay) {
                     controller.play()
@@ -912,21 +899,9 @@ object MediaPlaybackManager {
                             pendingSeekPositions.clear()
                             pendingSeekPositions.add(newPosition)
 
-                            val oldCount = controller.mediaItemCount
-
-                            if (oldCount > 0 && SongUri.parse(targetSongs[newPosition].uri)?.podcast != true) {
-                                // replaceMediaItems swaps the queue in-place but does NOT
-                                // change the current playback index — ExoPlayer keeps
-                                // playing whatever sits at the old index number in the
-                                // new queue. We must explicitly seekTo so ExoPlayer
-                                // jumps to the restored position in the new queue.
-                                controller.replaceMediaItems(0, oldCount, mediaItems)
-                                controller.seekTo(newPosition, newSeek)
-                                controller.prepareIfIdle()
-                            } else {
-                                controller.setMediaItems(mediaItems, newPosition, newSeek)
-                                controller.prepare()
-                            }
+                            // In one step, as in setSongs.
+                            controller.setMediaItems(mediaItems, newPosition, newSeek)
+                            controller.prepare()
                         }
 
                         // Emit the new state so all observers (ViewModel → Fragment) update.
