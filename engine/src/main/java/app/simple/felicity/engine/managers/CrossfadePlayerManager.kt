@@ -740,18 +740,21 @@ class CrossfadePlayerManager(
         }
 
         override fun seekToNext() {
+            finishManualRequest() // or a second quick press would aim at the same song
             if (!requestCrossfadeTo(internalPlayer.nextMediaItemIndex)) {
                 super.seekToNext()
             }
         }
 
         override fun seekToNextMediaItem() {
+            finishManualRequest() // or a second quick press would aim at the same song
             if (!requestCrossfadeTo(internalPlayer.nextMediaItemIndex)) {
                 super.seekToNextMediaItem()
             }
         }
 
         override fun seekToPrevious() {
+            finishManualRequest() // or a second quick press would aim at the same song
             if (!requestCrossfadeTo(internalPlayer.previousMediaItemIndex)) {
                 // Otherwise it would first return to the start, which a live station does not have.
                 val uri = internalPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
@@ -761,6 +764,7 @@ class CrossfadePlayerManager(
         }
 
         override fun seekToPreviousMediaItem() {
+            finishManualRequest() // or a second quick press would aim at the same song
             if (!requestCrossfadeTo(internalPlayer.previousMediaItemIndex)) {
                 super.seekToPreviousMediaItem()
             }
