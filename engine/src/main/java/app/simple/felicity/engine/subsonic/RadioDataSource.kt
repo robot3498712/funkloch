@@ -1,6 +1,8 @@
 package app.simple.felicity.engine.subsonic
 
 import android.net.Uri
+import app.simple.felicity.repository.subsonic.playlistTarget
+import app.simple.felicity.repository.subsonic.isRadioPlaylist
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -10,12 +12,6 @@ import app.simple.felicity.shared.constants.AppConstants
 import java.io.EOFException
 import java.io.IOException
 
-/** The first stream address in an M3U or PLS playlist. */
-internal fun playlistTarget(text: String): String? = text.lineSequence()
-    .map { it.trim() }
-    .map { if (it.startsWith("File", true)) it.substringAfter('=').trim() else it }
-    .firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }
-
 /** A live station, directly or through the small playlist file many stations publish. Never cached. */
 @UnstableApi
 internal class RadioDataSource private constructor(private val http: DefaultHttpDataSource) : DataSource by http {
@@ -24,7 +20,7 @@ internal class RadioDataSource private constructor(private val http: DefaultHttp
     override fun open(dataSpec: DataSpec): Long {
         val length = http.open(dataSpec)
         val type = responseHeaders.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.firstOrNull().orEmpty().lowercase()
-        if (!type.contains("mpegurl") && !type.contains("scpls")) return length
+        if (!isRadioPlaylist(type)) return length
         val buffer = ByteArray(16 * 1024)
         var size = 0
         while (size < buffer.size) {

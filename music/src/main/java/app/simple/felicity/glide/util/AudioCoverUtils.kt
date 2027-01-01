@@ -17,6 +17,8 @@ import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.AppearancePreferences
 import com.bumptech.glide.GenericTransitionOptions
 import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestBuilder
+import app.simple.felicity.repository.models.Audio
 import com.bumptech.glide.load.Transformation
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
@@ -24,6 +26,12 @@ import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 
 object AudioCoverUtils {
+
+    // The station cache owns expiry, including negative results. Never pin a placeholder in Glide.
+    private fun RequestBuilder<Bitmap>.stationCache(item: Any): RequestBuilder<Bitmap> =
+        if (item is Audio && item.uri?.endsWith(".radio") == true && item.uri?.contains(".subsonic/song/") == true)
+            diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
+        else this
 
     /**
      * Default debounce applied to album-art requests coming from the player pager.
@@ -71,6 +79,7 @@ object AudioCoverUtils {
             .transform(*transformations.toTypedArray())
             .load(item)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .stationCache(item)
         
         if (alwaysFade) {
             glideRequest = glideRequest.transition(GenericTransitionOptions.with(AlwaysFadeInTransition()))
@@ -201,6 +210,7 @@ object AudioCoverUtils {
             .dontAnimate()
             .transform(CenterCrop())
             .load(item)
+            .stationCache(item)
             .into(this)
     }
 
@@ -211,6 +221,7 @@ object AudioCoverUtils {
             .dontAnimate()
             .transform(CenterCrop())
             .load(item)
+            .stationCache(item)
             .into(object : CustomTarget<Bitmap>() {
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
                     onBitmap(resource)
@@ -260,26 +271,26 @@ object AudioCoverUtils {
             .transform(*transformations.toTypedArray())
             .load(item)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .stationCache(item)
             .error(R.drawable.funkloch_cover)
 
         return glideRequest.submit(width, height).get()
     }
 
     /**
-     * Loads album art for [item] into a plain [Bitmap] delivered via [onBitmap].
-     * Designed for canvas-drawn views such as [app.simple.felicity.decorations.miniplayer.MiniPlayer] that do not hold
-     * an [ImageView] reference.  Cancellation is caller-managed — call
-     * [Glide.with(context).clear(target)] with the returned target if needed;
-     * here we simply pass `null` on clear.
+     * Hold a Glide resource only while its mini-player page owns it. The caller
+     * drops its bitmap reference before invoking the returned clear function.
      */
-    fun Context.loadArtIntoBitmap(item: Any, onBitmap: (Bitmap?) -> Unit) {
-        Glide.with(this)
+    fun Context.loadArtIntoBitmap(item: Any, size: Int, onBitmap: (Bitmap?) -> Unit): () -> Unit {
+        val manager = Glide.with(this)
+        val target = manager
             .asBitmap()
             .dontTransform()
             .dontAnimate()
             .transform(CenterCrop())
             .load(item)
-            .into(object : CustomTarget<Bitmap>() {
+            .stationCache(item)
+            .into(object : CustomTarget<Bitmap>(size, size) {
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
                     onBitmap(resource)
                 }
@@ -292,5 +303,6 @@ object AudioCoverUtils {
                     onBitmap(null)
                 }
             })
+        return { manager.clear(target) }
     }
 }

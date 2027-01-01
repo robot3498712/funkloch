@@ -95,7 +95,7 @@ class PodcastStore(context: Context, server: String) {
     companion object {
         private val gson = Gson()
         // Separate client, no server parameters, cookies, authentication or logging interceptors.
-        private val publisher by lazy { OkHttpClient.Builder().followRedirects(true).followSslRedirects(true).build() }
+        internal val publisher by lazy { OkHttpClient.Builder().followRedirects(true).followSslRedirects(true).build() }
         private val feeds by lazy { publisher.newBuilder().callTimeout(60, TimeUnit.SECONDS).build() }
 
         fun stream(context: Context, ref: SongUri, start: Long, length: Long, onLength: (Long) -> Unit): InputStream {
@@ -109,7 +109,8 @@ class PodcastStore(context: Context, server: String) {
             }
         }
 
-        fun artwork(context: Context, ref: SongUri, onLength: (Long) -> Unit = {}): InputStream {
+        fun artwork(context: Context, ref: SongUri, thumbnail: Boolean = false, onLength: (Long) -> Unit = {}): InputStream {
+            if (ref.radio) return RadioIcons.open(context, ref, thumbnail, onLength)
             if (!ref.podcast || ref.cover != ref.id && ref.cover != ref.id.substringBeforeLast('-')) {
                 return SubsonicStore.client(context, ref).cover(ref.cover, onLength)
             }

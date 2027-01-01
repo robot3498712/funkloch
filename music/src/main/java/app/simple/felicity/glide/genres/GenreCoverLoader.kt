@@ -11,7 +11,8 @@ import com.bumptech.glide.signature.ObjectKey
 
 class GenreCoverLoader(private val context: Context) : ModelLoader<Genre, Bitmap> {
     override fun buildLoadData(model: Genre, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap?>? {
-        return ModelLoader.LoadData(ObjectKey(model), GenreCoverFetcher(context, model))
+        val target = if (width > 0 && height > 0) maxOf(width, height) else 0
+        return ModelLoader.LoadData(ObjectKey("Genre3:${model.id}:${model.songPaths.hashCode()}"), GenreCoverFetcher(context, model, target))
     }
 
     override fun handles(model: Genre): Boolean {

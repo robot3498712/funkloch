@@ -100,11 +100,11 @@ class HomeViewModel @Inject constructor(
     private fun startFavoritesFlow() {
         favoritesJob?.cancel()
         favoritesJob = viewModelScope.launch {
-            audioRepository.getFavoriteAudio()
+            audioRepository.getFavoriteAudio(TAKE_COUNT)
                 .catch { e -> Log.e(TAG, "Error loading favorites", e); emit(emptyList()) }
                 .flowOn(Dispatchers.IO)
                 .collect { list ->
-                    _favorites.value = list.take(TAKE_COUNT)
+                    _favorites.value = list
                     Log.d(TAG, "favorites updated: ${list.size} songs")
                 }
         }
@@ -139,11 +139,11 @@ class HomeViewModel @Inject constructor(
     private fun startRecentlyAddedFlow() {
         recentlyAddedJob?.cancel()
         recentlyAddedJob = viewModelScope.launch {
-            audioRepository.getRecentAudio()
+            audioRepository.getRecentAudio(TAKE_COUNT)
                 .catch { e -> Log.e(TAG, "Error loading recently added", e); emit(mutableListOf()) }
                 .flowOn(Dispatchers.IO)
                 .collect { list ->
-                    _recentlyAdded.value = list.take(TAKE_COUNT)
+                    _recentlyAdded.value = list
                     Log.d(TAG, "recentlyAdded updated: ${list.size} songs")
                 }
         }
@@ -163,7 +163,7 @@ class HomeViewModel @Inject constructor(
             combine(
                     songStatRepository.getMostPlayed(),
                     songStatRepository.getRecentlyPlayed(),
-                    audioRepository.getAllAudio(),
+                    allAudioFlow,
                     _recommendedRefreshTrigger
             ) { mostPlayed, recentlyPlayed, allAudio, _ ->
                 computeRecommended(mostPlayed, recentlyPlayed, allAudio)
@@ -256,18 +256,12 @@ class HomeViewModel @Inject constructor(
         if (songTilePositions.isEmpty()) return
 
         liveTileJob = viewModelScope.launch(Dispatchers.IO) {
-            audioRepository.getAllAudio()
-                .catch { e -> Log.e(TAG, "Error fetching audio for live tile updates", e) }
-                .collect { allAudio ->
-                    if (allAudio.isEmpty()) return@collect
-
-                    while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                        delay(LIVE_TILE_INTERVAL_MS.milliseconds)
-                        val targetPosition = songTilePositions.random()
-                        val randomSong = allAudio.random()
-                        _liveTileUpdate.value = TileUpdate(targetPosition, randomSong)
-                    }
-                }
+            // Recommendations already keep the shared library snapshot current.
+            while (isActive) {
+                delay(LIVE_TILE_INTERVAL_MS.milliseconds)
+                val randomSong = allAudioFlow.replayCache.lastOrNull()?.randomOrNull() ?: continue
+                _liveTileUpdate.value = TileUpdate(songTilePositions.random(), randomSong)
+            }
         }
     }
 

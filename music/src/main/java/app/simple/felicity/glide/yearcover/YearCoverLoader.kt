@@ -17,7 +17,8 @@ import com.bumptech.glide.signature.ObjectKey
  */
 class YearCoverLoader(private val context: Context) : ModelLoader<YearGroup, Bitmap> {
     override fun buildLoadData(model: YearGroup, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap?>? {
-        return ModelLoader.LoadData(ObjectKey(model), YearCoverFetcher(context, model))
+        val target = if (width > 0 && height > 0) maxOf(width, height) else 0
+        return ModelLoader.LoadData(ObjectKey("Year3:${model.id}:${model.songPaths.hashCode()}"), YearCoverFetcher(context, model, target))
     }
 
     override fun handles(model: YearGroup): Boolean = true

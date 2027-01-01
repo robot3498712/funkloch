@@ -8,6 +8,7 @@ import androidx.core.net.toUri
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.simple.felicity.core.utils.StringUtils.normalizeForSearch
 import app.simple.felicity.preferences.LibraryPreferences
+import app.simple.felicity.repository.database.dao.AudioDao
 import app.simple.felicity.repository.database.dao.PlaybackStateDao
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.Album
@@ -35,6 +36,39 @@ class AudioRepository @Inject constructor(
         @param:ApplicationContext private val context: Context
 ) {
 
+    // SQLite LIKE and NOCASE fold ASCII only. Preserve LIKE semantics for literal
+    // artist names that happen to include SQL wildcards.
+    private fun artistKey(name: String) = buildString(name.length) {
+        for (c in name) append(if (c in 'A'..'Z') c.lowercaseChar() else c)
+    }
+
+    private suspend fun AudioDao.pageArtists(credits: Map<String, List<Audio>>, albumArtists: Boolean = false): List<Artist> {
+        val names = credits.keys
+        val (patterns, exact) = names.partition { albumArtists && ('%' in it || '_' in it) }
+        val tracks = exact.map(::artistKey).distinct().chunked(900)
+            .flatMap { if (albumArtists) albumArtistTracks(it) else artistTracks(it) }.groupBy { artistKey(it.artist) }
+        val wildcards = patterns.toSet()
+        return names.map { name ->
+            val rows = if (name in wildcards) artistPattern(name) else tracks[artistKey(name)].orEmpty()
+            // Split credits on this page need not occur verbatim in the library query.
+            val songs = credits.getValue(name)
+            val paths = songs.mapTo(linkedSetOf()) { it.uri }
+            val albums = songs.mapNotNullTo(hashSetOf()) { it.album }
+            rows.mapTo(paths) { it.uri }
+            rows.mapNotNullTo(albums) { it.album }
+            Artist(name.hashCode().toLong(), name, albums.size, paths.size, paths.toList())
+        }.sortedBy { it.name?.lowercase() }
+    }
+
+    private suspend fun AudioDao.pageGenres(songs: List<Audio>): List<Genre> {
+        val names = songs.mapNotNull { it.genre }.distinct()
+        val paths = names.chunked(900).flatMap { genreTracks(it) }.groupBy({ it.genre }, { it.uri })
+        return names.map { name ->
+            val urls = paths[name].orEmpty()
+            Genre(id = name.hashCode().toLong(), name = name, songPaths = urls, songCount = urls.size)
+        }
+    }
+
     private val audioDatabase: AudioDatabase by lazy {
         AudioDatabase.getInstance(context)
     }
@@ -43,8 +77,8 @@ class AudioRepository @Inject constructor(
      * Get all audio files that have been marked as favorite, ordered by title.
      * Reads directly from the audio table's is_favorite column.
      */
-    fun getFavoriteAudio(): Flow<List<Audio>> {
-        return audioDatabase.audioDao()?.getFavoriteAudio()?.map { it.toList() }
+    fun getFavoriteAudio(limit: Int = -1): Flow<List<Audio>> {
+        return audioDatabase.audioDao()?.getFavoriteAudio(limit)?.map { it.toList() }
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
     }
 
@@ -309,19 +343,7 @@ class AudioRepository @Inject constructor(
                     }
 
                 // Extract unique genres using the optimized DAO query
-                val genresMap = artistAudios.mapNotNull { it.genre }
-                    .distinct() // Get only unique genres present in these tracks
-                    .map { genreName ->
-                        // Reusing the O(1) database query!
-                        val genrePaths = dao.getTrackPathsForGenre(genreName)
-
-                        Genre(
-                                id = genreName.hashCode().toLong(),
-                                name = genreName,
-                                songPaths = genrePaths,
-                                songCount = genrePaths.size
-                        )
-                    }
+                val genresMap = dao.pageGenres(artistAudios)
 
                 PageData(
                         songs = artistAudios,
@@ -590,40 +612,18 @@ class AudioRepository @Inject constructor(
         return dao.getTracksForAlbum(album.name!!, minDurationMs(), minSizeBytes())
             .map { albumAudios ->
                 // Extract and split unique artists present ONLY on this album
-                val uniqueArtistNames = mutableSetOf<String>()
+                val albumCredits = mutableMapOf<String, MutableList<Audio>>()
                 albumAudios.forEach { audio ->
                     val artistName = audio.albumArtist ?: return@forEach
                     splitArtistsSafely(artistName, artistWhitelist)
-                            .forEach { uniqueArtistNames.add(it) }
+                            .forEach { albumCredits.getOrPut(it) { mutableListOf() }.add(audio) }
                 }
 
                 // Build Artist objects using optimized targeted queries
-                val artistsMap = uniqueArtistNames.map { artistName ->
-                    val trackCount = dao.getTrackCountForArtist(artistName)
-                    val albumCount = dao.getAlbumCountForArtist(artistName)
-                    val trackPaths = dao.getTrackPathsForArtist(artistName)
-
-                    Artist(
-                            id = artistName.hashCode().toLong(),
-                            name = artistName,
-                            albumCount = albumCount,
-                            trackCount = trackCount,
-                            songPaths = trackPaths
-                    )
-                }.sortedBy { it.name?.lowercase() }
+                val artistsMap = dao.pageArtists(albumCredits, albumArtists = true)
 
                 // Extract unique genres present ONLY on this album
-                val genresMap = albumAudios.mapNotNull { it.genre }
-                    .distinct()
-                    .map { genreName ->
-                        val genrePaths = dao.getTrackPathsForGenre(genreName)
-                        Genre(
-                                id = genreName.hashCode().toLong(),
-                                name = genreName,
-                                songPaths = genrePaths,
-                                songCount = genrePaths.size
-                        )
-                    }
+                val genresMap = dao.pageGenres(albumAudios)
 
                 PageData(
                         songs = albumAudios,
@@ -666,19 +666,7 @@ class AudioRepository @Inject constructor(
                     }
 
                 // Extract unique genres using our optimized DAO query
-                val genresMap = composerAudios.mapNotNull { it.genre }
-                    .distinct()
-                    .map { genreName ->
-                        // Reusing the same O(1) database query!
-                        val genrePaths = dao.getTrackPathsForGenre(genreName)
-
-                        Genre(
-                                id = genreName.hashCode().toLong(),
-                                name = genreName,
-                                songPaths = genrePaths,
-                                songCount = genrePaths.size
-                        )
-                    }
+                val genresMap = dao.pageGenres(composerAudios)
 
                 PageData(
                         songs = composerAudios,
@@ -724,19 +712,7 @@ class AudioRepository @Inject constructor(
                     }
 
                 // Extract unique genres using the optimized DAO query
-                val genresMap = artistAudios.mapNotNull { it.genre }
-                    .distinct()
-                    .map { genreName ->
-                        // Reusing the O(1) database query from the Album fix!
-                        val genrePaths = dao.getTrackPathsForGenre(genreName)
-
-                        Genre(
-                                id = genreName.hashCode().toLong(),
-                                name = genreName,
-                                songPaths = genrePaths,
-                                songCount = genrePaths.size
-                        )
-                    }
+                val genresMap = dao.pageGenres(artistAudios)
 
                 PageData(
                         songs = artistAudios,
@@ -761,22 +737,9 @@ class AudioRepository @Inject constructor(
 
                 // Extract unique artists present ONLY in this genre
                 // Notice we do NOT build the full library artist map anymore!
-                val uniqueGenreArtists = buildArtistSongMap(genreAudios).keys
+                val uniqueGenreArtists = buildArtistSongMap(genreAudios)
 
-                val artistsMap = uniqueGenreArtists.map { artistName ->
-                    // Ask the database for global totals directly using the O(1) B-tree lookups
-                    val trackCount = dao.getTrackCountForArtist(artistName)
-                    val albumCount = dao.getAlbumCountForArtist(artistName)
-                    val trackPaths = dao.getTrackPathsForArtist(artistName)
-
-                    Artist(
-                            id = artistName.hashCode().toLong(),
-                            name = artistName,
-                            albumCount = albumCount,
-                            trackCount = trackCount,
-                            songPaths = trackPaths
-                    )
-                }.sortedBy { it.name?.lowercase() }
+                val artistsMap = dao.pageArtists(uniqueGenreArtists)
 
                 // Extract unique albums from these genre songs
                 val albumsMap = genreAudios.groupBy { it.album }
@@ -847,33 +810,11 @@ class AudioRepository @Inject constructor(
                     }
 
                 // Extract unique artists present in this folder
-                val uniqueFolderArtists = buildArtistSongMap(folderAudios).keys
-                val artistsMap = uniqueFolderArtists.map { artistName ->
-                    val trackCount = dao.getTrackCountForArtist(artistName)
-                    val albumCount = dao.getAlbumCountForArtist(artistName)
-                    val trackPaths = dao.getTrackPathsForArtist(artistName)
-
-                    Artist(
-                            id = artistName.hashCode().toLong(),
-                            name = artistName,
-                            albumCount = albumCount,
-                            trackCount = trackCount,
-                            songPaths = trackPaths
-                    )
-                }.sortedBy { it.name?.lowercase() }
+                val uniqueFolderArtists = buildArtistSongMap(folderAudios)
+                val artistsMap = dao.pageArtists(uniqueFolderArtists)
 
                 // Extract unique genres using the optimized DAO query
-                val genresMap = folderAudios.mapNotNull { it.genre }
-                    .distinct()
-                    .map { genreName ->
-                        val genrePaths = dao.getTrackPathsForGenre(genreName)
-                        Genre(
-                                id = genreName.hashCode().toLong(),
-                                name = genreName,
-                                songPaths = genrePaths,
-                                songCount = genrePaths.size
-                        )
-                    }
+                val genresMap = dao.pageGenres(folderAudios)
 
                 PageData(
                         songs = folderAudios,
@@ -942,22 +883,9 @@ class AudioRepository @Inject constructor(
                 }
 
             // Extract unique artists present ONLY in this year.
-            val uniqueYearArtists = buildArtistSongMap(yearAudios).keys
+            val uniqueYearArtists = buildArtistSongMap(yearAudios)
 
-            val artistsMap = uniqueYearArtists.map { artistName ->
-                // Ask the database for the global totals directly
-                val trackCount = dao.getTrackCountForArtist(artistName)
-                val albumCount = dao.getAlbumCountForArtist(artistName)
-                val trackPaths = dao.getTrackPathsForArtist(artistName)
-
-                Artist(
-                        id = artistName.hashCode().toLong(),
-                        name = artistName,
-                        albumCount = albumCount,
-                        trackCount = trackCount,
-                        songPaths = trackPaths
-                )
-            }.sortedBy { it.name?.lowercase() }
+            val artistsMap = dao.pageArtists(uniqueYearArtists)
 
             PageData(
                     songs = yearAudios,
@@ -981,9 +909,9 @@ class AudioRepository @Inject constructor(
      * Returns all audio files added in the last 30 days, ordered by date added descending.
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
-    fun getRecentAudio(): Flow<MutableList<Audio>> {
+    fun getRecentAudio(limit: Int = -1): Flow<MutableList<Audio>> {
         val thirtyDaysAgoMs = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-        return audioDatabase.audioDao()?.getFilteredRecentAudio(minDurationMs(), minSizeBytes(), thirtyDaysAgoMs)
+        return audioDatabase.audioDao()?.getFilteredRecentAudio(minDurationMs(), minSizeBytes(), thirtyDaysAgoMs, limit)
             ?: throw IllegalStateException("AudioDao is null")
     }
 

@@ -49,7 +49,8 @@ import kotlin.random.Random
  */
 class TiledHome : BaseHomeFragment() {
 
-    private lateinit var binding: FragmentHomeSpannedBinding
+    private var viewBinding: FragmentHomeSpannedBinding? = null
+    private val binding get() = checkNotNull(viewBinding)
     private val homeViewModel: HomeViewModel by viewModels({ requireActivity() })
 
     /** The adapter that drives the tile grid. Created once and never replaced. */
@@ -57,7 +58,7 @@ class TiledHome : BaseHomeFragment() {
     private var tileAnimators: MutableMap<Int, Pair<SpringAnimation, SpringAnimation>> = mutableMapOf()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        binding = FragmentHomeSpannedBinding.inflate(inflater, container, false)
+        viewBinding = FragmentHomeSpannedBinding.inflate(inflater, container, false)
         return binding.root
     }
 
@@ -276,6 +277,8 @@ class TiledHome : BaseHomeFragment() {
     }
 
     private fun animateTilesTo(randomScale: Boolean, imageView: ImageView) {
+        // The menu can finish dismissing after this fragment's view was destroyed.
+        val binding = viewBinding ?: return
         tileAnimators.values.forEach { (xAnim, yAnim) ->
             xAnim.cancel()
             yAnim.cancel()
@@ -313,14 +316,25 @@ class TiledHome : BaseHomeFragment() {
         tileAnimators[this.id] = Pair(xAnimator, yAnimator)
     }
 
-    override fun onDestroyView() {
+    override fun onStart() {
+        super.onStart()
+        tilesAdapter?.let { homeViewModel.startLiveTileUpdates(it.getSongTilePositions()) }
+    }
+
+    override fun onStop() {
         homeViewModel.stopLiveTileUpdates()
+        super.onStop()
+    }
+
+    override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         tilesAdapter = null
         tileAnimators.values.forEach { (xAnim, yAnim) ->
             xAnim.cancel()
             yAnim.cancel()
         }
         tileAnimators.clear()
+        viewBinding = null
         super.onDestroyView()
     }
 

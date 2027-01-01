@@ -3,6 +3,7 @@ package app.simple.felicity.engine.subsonic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import app.simple.felicity.repository.subsonic.playlistTarget
 
 class PlaylistTargetTest {
     @Test

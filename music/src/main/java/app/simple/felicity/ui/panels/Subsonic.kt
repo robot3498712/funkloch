@@ -400,6 +400,15 @@ class Subsonic : PanelFragment() {
         val data = results
         val genres = genres
         val stations = stations
+        if (stations.isNotEmpty()) {
+            showPodcastRows(stations.size, true) { row, index ->
+                row.title.text = stations[index].title
+                row.detail.isVisible = false
+                row.cover.loadArtCoverWithPayload(stations[index])
+                row.root.setOnClickListener { prepare(stations) { setMediaItems(it, index) } }
+            }
+            return
+        }
         val detail = albumId != null
         val albums = if (detail) emptyList() else data.albums
         if (detail) {
@@ -443,9 +452,6 @@ class Subsonic : PanelFragment() {
             })
         }
         if (genres.isNotEmpty()) adapter.addAdapter(Links(genres) { header.search.setText("g:\"" + genres[it] + "\"") })
-        if (stations.isNotEmpty()) adapter.addAdapter(Links(stations.map { it.title.orEmpty() }) { index ->
-            prepare(stations) { setMediaItems(it, index) }
-        })
         if (data.artists.isNotEmpty()) adapter.addAdapter(Links(data.artists.map { it.name }) {
             val artist = data.artists[it]
             open("artist", artist.id, artist.name)

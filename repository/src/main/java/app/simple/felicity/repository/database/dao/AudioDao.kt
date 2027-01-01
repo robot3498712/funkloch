@@ -11,6 +11,9 @@ import androidx.sqlite.db.SupportSQLiteQuery
 import app.simple.felicity.repository.models.Audio
 import kotlinx.coroutines.flow.Flow
 
+data class ArtistTrack(val artist: String, val album: String?, val uri: String)
+data class GenreTrack(val genre: String, val uri: String)
+
 @Dao
 interface AudioDao {
     @Query("SELECT * FROM audio WHERE is_available = 1 ORDER BY title COLLATE NOCASE ASC")
@@ -18,6 +21,9 @@ interface AudioDao {
 
     @Query("SELECT * FROM audio WHERE is_available = 1 ORDER BY title COLLATE NOCASE ASC")
     fun getAllAudioList(): MutableList<Audio>
+
+    @Query("SELECT * FROM audio WHERE hash IN (:hashes) AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') ORDER BY id")
+    suspend fun playableTracks(hashes: List<Long>): List<Audio>
 
     /** Returns the first playable track whose content hash matches [hash], or null if none found. */
     @Query("SELECT * FROM audio WHERE hash = :hash AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') LIMIT 1")
@@ -95,8 +101,8 @@ interface AudioDao {
     fun getRecentAudio(): Flow<MutableList<Audio>>
 
     // Get recent audio with filtering – returns all songs added in the last 30 days
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND date_modified >= :minDateModified ORDER BY date_modified DESC")
-    fun getFilteredRecentAudio(minDuration: Long, minSize: Long, minDateModified: Long): Flow<MutableList<Audio>>
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND date_modified >= :minDateModified ORDER BY date_modified DESC LIMIT :limit")
+    fun getFilteredRecentAudio(minDuration: Long, minSize: Long, minDateModified: Long, limit: Int): Flow<MutableList<Audio>>
 
     // get all audio files by artist name in ascending order
     @Query("SELECT * FROM audio WHERE artist = :artist AND is_available = 1 ORDER BY title COLLATE NOCASE ASC")
@@ -111,28 +117,17 @@ interface AudioDao {
     """)
     fun getTracksForAlbum(albumName: String, minDuration: Long, minSize: Long): Flow<List<Audio>>
 
-    // Get global track and unique album counts for specific artists
-    @Query("""
-        SELECT COUNT(id) FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
-    """)
-    fun getTrackCountForArtist(artistName: String): Int
+    @Query("SELECT album_artist AS artist, album, uri FROM audio WHERE is_available = 1 AND album_artist COLLATE NOCASE IN (:names)")
+    suspend fun albumArtistTracks(names: List<String>): List<ArtistTrack>
 
-    @Query("""
-        SELECT COUNT(DISTINCT album) FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
-    """)
-    fun getAlbumCountForArtist(artistName: String): Int
+    @Query("SELECT artist, album, uri FROM audio WHERE is_available = 1 AND artist COLLATE NOCASE IN (:names)")
+    suspend fun artistTracks(names: List<String>): List<ArtistTrack>
 
-    // Get all track paths for an artist (for the Artist object map)
-    @Query("""
-        SELECT uri FROM audio WHERE is_available = 1 AND album_artist LIKE :artistName
-    """)
-    fun getTrackPathsForArtist(artistName: String): List<String>
+    @Query("SELECT album_artist AS artist, album, uri FROM audio WHERE is_available = 1 AND album_artist LIKE :pattern")
+    suspend fun artistPattern(pattern: String): List<ArtistTrack>
 
-    // Get global track paths for a specific genre
-    @Query("""
-        SELECT uri FROM audio WHERE is_available = 1 AND genre = :genreName
-    """)
-    fun getTrackPathsForGenre(genreName: String): List<String>
+    @Query("SELECT genre, uri FROM audio WHERE is_available = 1 AND genre IN (:names)")
+    suspend fun genreTracks(names: List<String>): List<GenreTrack>
 
     // Fetches only tracks that contain the artist name somewhere in the field.
     // This allows the DB to instantly discard 99% of the library before Kotlin touches it.
@@ -249,6 +244,9 @@ interface AudioDao {
     @Query("SELECT * FROM audio WHERE uri = :path LIMIT 1")
     fun getAudioByPath(path: String): Audio?
 
+    @Query("SELECT album FROM audio WHERE uri = :path LIMIT 1")
+    fun albumForPath(path: String): String?
+
     /**
      * Looks up an audio row by its real POSIX filesystem path (the path column,
      * which holds the MediaStore DATA value like /storage/emulated/0/Music/song.mp3).
@@ -258,8 +256,8 @@ interface AudioDao {
     fun getAudioByPosixPath(posixPath: String): Audio?
 
     // Favorite / always-skip flag queries
-    @Query("SELECT * FROM audio WHERE is_favorite = 1 AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') ORDER BY title COLLATE NOCASE ASC")
-    fun getFavoriteAudio(): Flow<MutableList<Audio>>
+    @Query("SELECT * FROM audio WHERE is_favorite = 1 AND (is_available = 1 OR uri LIKE 'content://%.subsonic/song/%') ORDER BY title COLLATE NOCASE ASC LIMIT :limit")
+    fun getFavoriteAudio(limit: Int): Flow<MutableList<Audio>>
 
     /**
      * Returns every song that has been flagged as "always skip" as a live Flow.

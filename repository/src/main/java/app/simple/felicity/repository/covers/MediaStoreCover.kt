@@ -3,7 +3,6 @@ package app.simple.felicity.repository.covers
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
@@ -60,11 +59,9 @@ object MediaStoreCover {
         }
     }
 
-    fun Context.uriToBitmap(uri: Uri): Bitmap? {
+    fun Context.uriToBitmap(uri: Uri, target: Int = 0): Bitmap? {
         return try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                BitmapFactory.decodeStream(inputStream)
-            }
+            BaseCoverLoader.decodeSampled(target) { contentResolver.openInputStream(uri) }
         } catch (_: Exception) {
             Log.e("MediaStoreCover", "Failed to load bitmap from URI: $uri")
             null

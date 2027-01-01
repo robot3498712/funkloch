@@ -12,6 +12,14 @@ package app.simple.felicity.repository.covers
  */
 internal const val MAX_ARTWORK_DIMENSION = 1280
 
+// Keep room for crop and transformations on both axes. Original-size requests
+// and full player covers retain the existing upper bound.
+internal fun coverSampleSize(width: Int, height: Int, target: Int): Int {
+    val cap = artworkSampleSize(maxOf(width, height))
+    if (target !in 1..512) return cap
+    return maxOf(cap, artworkSampleSize(minOf(width, height), target + target / 2))
+}
+
 /**
  * Picks the power-of-two `inSampleSize` used when decoding cover art.
  *

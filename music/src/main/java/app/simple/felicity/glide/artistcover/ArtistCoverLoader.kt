@@ -19,7 +19,8 @@ class ArtistCoverLoader(private val context: Context) : ModelLoader<Artist, Bitm
          */
         val lastModified = artistImageFile(model.name)?.lastModified() ?: 0L
         val key = createCacheKey(model, lastModified)
-        return ModelLoader.LoadData(key, ArtistCoverFetcher(context, model))
+        val target = if (width > 0 && height > 0) maxOf(width, height) else 0
+        return ModelLoader.LoadData(key, ArtistCoverFetcher(context, model, target))
     }
 
     /**
@@ -52,6 +53,7 @@ class ArtistCoverLoader(private val context: Context) : ModelLoader<Artist, Bitm
     }
 
     private data class ArtistCoverCacheKey(
+            val version: Int = 3,
             val artistId: Long,
             val artistName: String?,
             val lastModified: Long,

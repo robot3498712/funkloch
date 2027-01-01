@@ -8,7 +8,6 @@ import app.simple.felicity.repository.models.Album
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.data.DataFetcher
-import java.io.FileNotFoundException
 
 /**
  * Glide DataFetcher for loading album cover artwork.
@@ -16,14 +15,14 @@ import java.io.FileNotFoundException
  */
 class AlbumCoverFetcher internal constructor(
         private val context: Context,
-        private val album: Album
+        private val album: Album,
+        private val target: Int = 0
 ) : DataFetcher<Bitmap> {
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in Bitmap>) {
         try {
             // Delegate to AlbumCover for centralized album cover loading
-            val bitmap = AlbumCover.load(context, album)
-                ?: throw FileNotFoundException("Could not find album artwork for: ${album.name}")
+            val bitmap = AlbumCover.load(context, album, target = target)
 
             callback.onDataReady(bitmap)
         } catch (e: Exception) {

@@ -92,18 +92,17 @@ class BookmarkRepository @Inject constructor(
      * their bookmarks stay in the database (non-cascading) but are not shown in the panel
      * until the file is re-scanned.
      *
-     * Note: because [getAudioByHash] is a suspend DAO query, the outer [map] must run
-     * inside a coroutine context. Call [kotlinx.coroutines.flow.flowOn] with
-     * [kotlinx.coroutines.Dispatchers.IO] in the ViewModel to keep database work off
-     * the main thread.
+     * Batch playable tracks, preserving the first matching row for duplicate hashes.
      */
     fun getAllWithAudio(): Flow<List<AudioWithBookmarks>> {
         val audioDao = AudioDatabase.getInstance(context).audioDao()
         return dao.getAllBookmarks().map { allBookmarks ->
-            allBookmarks
-                .groupBy { bookmark -> bookmark.audioHash }
+            val groups = allBookmarks.groupBy { it.audioHash }
+            val tracks = groups.keys.chunked(900).flatMap { audioDao?.playableTracks(it).orEmpty() }
+                .distinctBy { it.hash }.associateBy { it.hash }
+            groups
                 .mapNotNull { (hash, bookmarks) ->
-                    val audio = audioDao?.getAudioByHash(hash) ?: return@mapNotNull null
+                    val audio = tracks[hash] ?: return@mapNotNull null
                     AudioWithBookmarks(
                             audio = audio,
                             bookmarks = bookmarks.sortedBy { b -> b.timestampMs }

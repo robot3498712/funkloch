@@ -56,7 +56,7 @@ object DescriptorCoverUtils {
                     .load(R.drawable.funkloch_cover)
                     .error(R.drawable.funkloch_cover))
 
-        if (skipCache) {
+        if (skipCache || uri?.lastPathSegment?.endsWith(".radio") == true) {
             glideRequest = glideRequest
                 .skipMemoryCache(true)
                 .diskCacheStrategy(DiskCacheStrategy.NONE)

@@ -105,7 +105,7 @@ private fun JsonObject.album() = AlbumItem(get("id").asString, string("name").or
 private fun JsonObject.artist() = ArtistItem(get("id").asString, string("name").orEmpty())
 
 class SubsonicClient(val server: Server, private val app: String) {
-    private fun request(method: String, params: Map<String, String>, range: String? = null, head: Boolean = false,
+    private fun request(method: String, params: Map<String, String>, range: String? = null, head: Boolean = false, icon: Boolean = false,
                         onCall: (Call) -> Unit = {}, onLength: (Long) -> Unit = {}): InputStream {
         val salt = ByteArray(16).also(random::nextBytes).hex()
         val url = checkNotNull(server.base.toHttpUrlOrNull()).newBuilder()
@@ -122,14 +122,14 @@ class SubsonicClient(val server: Server, private val app: String) {
         if (range != null) builder.header("Range", range)
         if (head) builder.head()
         val response = try {
-            (if (head) patient else http).newCall(builder.build()).also(onCall).execute()
+            (if (icon) icons else if (head) patient else http).newCall(builder.build()).also(onCall).execute()
         } catch (_: IOException) {
             throw IOException("Cannot reach Subsonic. Check the connection and server URL.")
         }
         try {
             if (!response.isSuccessful) throw IOException("Subsonic HTTP " + response.code)
             if (method == "stream" || method == "getCoverArt") {
-                if (response.body.contentType()?.subtype == "json") {
+                if (!icon && response.body.contentType()?.subtype == "json") {
                     parse(response.body.string())
                     throw IOException("Missing media")
                 }
@@ -202,6 +202,12 @@ class SubsonicClient(val server: Server, private val app: String) {
                 addProperty("id", url)
                 addProperty("title", item.string("name") ?: url)
                 addProperty("suffix", SongUri.RADIO)
+                val art = item.string("coverArt").orEmpty().trim().take(1024)
+                val home = stationSite(item.string("homePageUrl"))?.toString().orEmpty()
+                // Keep the legacy URI when neither hint is available. Neither hint affects ref.hash.
+                if (art.isNotEmpty() || home.isNotEmpty()) {
+                    addProperty("coverArt", art.substringBefore('\n') + "\n" + home)
+                }
             })
         }
 
@@ -242,6 +248,9 @@ class SubsonicClient(val server: Server, private val app: String) {
         return Results(data.items("album").map { it.album() }, data.items("song").map { song(it) },
                 data.items("artist").map { it.artist() })
     }
+
+    internal fun stationCover(id: String) =
+        request("getCoverArt", mapOf("id" to id, "size" to "512"), icon = true)
 
     fun cover(id: String, onLength: (Long) -> Unit = {}) =
         request("getCoverArt", mapOf("id" to id, "size" to "640"), onLength = onLength)
@@ -305,6 +314,7 @@ class SubsonicClient(val server: Server, private val app: String) {
     companion object {
         const val PAGE = 60
         private val http by lazy { OkHttpClient.Builder().followRedirects(false).build() }
+        private val icons by lazy { http.newBuilder().callTimeout(4, TimeUnit.SECONDS).build() }
         private val patient by lazy { http.newBuilder().readTimeout(2, TimeUnit.MINUTES).build() }
         private val random = SecureRandom()
 

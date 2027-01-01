@@ -130,11 +130,8 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
                 }
             }
 
-            override fun onLoadArt(position: Int, payload: Any?, setBitmap: (Bitmap?) -> Unit) {
-                if (payload is Audio) {
-                    loadArtIntoBitmap(payload, setBitmap)
-                }
-            }
+            override fun onLoadArt(position: Int, payload: Any?, size: Int, setBitmap: (Bitmap?) -> Unit): (() -> Unit)? =
+                if (payload is Audio) loadArtIntoBitmap(payload, size, setBitmap) else null
 
             override fun onPlayPauseClick() {
                 // Restart the service if it died while the app was in the foreground,

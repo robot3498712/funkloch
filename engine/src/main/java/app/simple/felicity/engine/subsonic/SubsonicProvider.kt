@@ -66,7 +66,7 @@ class SubsonicProvider : ContentProvider() {
             return openPipeHelper(uri, "image/*", null, ref) { output, _, _, _, _ ->
                 runCatching {
                     ParcelFileDescriptor.AutoCloseOutputStream(output).use { sink ->
-                        PodcastStore.artwork(app, ref).use { it.copyTo(sink) }
+                        PodcastStore.artwork(app, ref, thumbnail = true).use { it.copyTo(sink) }
                     }
                 }
             }

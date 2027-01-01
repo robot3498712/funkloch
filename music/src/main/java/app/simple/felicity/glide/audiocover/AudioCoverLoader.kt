@@ -19,8 +19,11 @@ import com.bumptech.glide.signature.ObjectKey
  */
 class AudioCoverLoader(private val context: Context) : ModelLoader<Audio, Bitmap> {
     override fun buildLoadData(audio: Audio, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap> {
+        val target = if (width > 0 && height > 0) maxOf(width, height) else 0
         return ModelLoader.LoadData(ObjectKey(SongUri.parse(audio.uri, context.packageName)
-                ?.let { it.server + "/cover/" + it.cover } ?: audio), AudioCoverFetcher(context, audio))
+                ?.let { if (it.radio || it.cover.isBlank()) "audio3:${audio.uri}" else it.server + "/cover/" + it.cover }
+                ?: "audio3:${audio.uri}:${audio.album}:${audio.dateModified}"),
+                AudioCoverFetcher(context, audio, target))
     }
 
     fun getResourceFetcher(model: Audio): DataFetcher<Bitmap> {

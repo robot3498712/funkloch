@@ -90,6 +90,7 @@ object SubsonicStore {
     }
 
     fun localCover(context: Context, ref: SongUri, albumId: Long? = null): File? = runCatching {
+        if (ref.radio) return null
         val id = albumId ?: AudioDatabase.getInstance(context).audioDao()?.getAlbumIdByHash(ref.hash)
         // Album tiles use the album ID itself as the URI's synthetic song ID.
         coverFile(context, ref, id ?: ref.hash).takeIf { it.length() in 1..MAX_COVER_BYTES }

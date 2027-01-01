@@ -17,7 +17,8 @@ import com.bumptech.glide.signature.ObjectKey
  */
 class FolderCoverLoader(private val context: Context) : ModelLoader<Folder, Bitmap> {
     override fun buildLoadData(model: Folder, width: Int, height: Int, options: Options): ModelLoader.LoadData<Bitmap?>? {
-        return ModelLoader.LoadData(ObjectKey(model), FolderCoverFetcher(context, model))
+        val target = if (width > 0 && height > 0) maxOf(width, height) else 0
+        return ModelLoader.LoadData(ObjectKey("Folder3:${model.id}:${model.songPaths.hashCode()}"), FolderCoverFetcher(context, model, target))
     }
 
     override fun handles(model: Folder): Boolean = true

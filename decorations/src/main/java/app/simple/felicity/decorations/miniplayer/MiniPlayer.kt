@@ -125,7 +125,7 @@ class MiniPlayer @JvmOverloads constructor(
          * [payload] is the opaque object from [MiniPlayerItem]; [position] lets you guard
          * against stale responses.
          */
-        fun onLoadArt(position: Int, payload: Any?, setBitmap: (Bitmap?) -> Unit) {}
+        fun onLoadArt(position: Int, payload: Any?, size: Int, setBitmap: (Bitmap?) -> Unit): (() -> Unit)? = null
 
         /** The play/pause button was tapped. */
         fun onPlayPauseClick() {}
@@ -266,6 +266,13 @@ class MiniPlayer @JvmOverloads constructor(
      * Entries outside the ±[PAGE_RADIUS] window are evicted to free memory.
      */
     private val bitmapCache = HashMap<Int, Bitmap?>()
+    private val clearArt = HashMap<Int, () -> Unit>()
+
+    private fun releaseArt() {
+        bitmapCache.clear()
+        clearArt.values.forEach { it() }
+        clearArt.clear()
+    }
     private val PAGE_RADIUS = 2
 
     /** Replace the full data set and reset the scroll position. */
@@ -355,7 +362,7 @@ class MiniPlayer @JvmOverloads constructor(
 
     private fun notifyDataSetChanged() {
         scrollEngine.cancelAnimation()
-        bitmapCache.clear()
+        releaseArt()
         scrollEngine.pageCount = items.size
         scrollEngine.clampScrollPx()
         scrollEngine.clampCurrentPage()
@@ -380,7 +387,7 @@ class MiniPlayer @JvmOverloads constructor(
      */
     private fun ensurePageBitmaps() {
         val count = pageCount()
-        if (count == 0) return
+        if (count == 0 || !isAttachedToWindow || height <= 0) return
         val center = if (width > 0) scrollEngine.scrollPageIndex()
         else scrollEngine.currentPage.coerceAtLeast(0)
         val lo = max(0, center - PAGE_RADIUS)
@@ -391,8 +398,8 @@ class MiniPlayer @JvmOverloads constructor(
                 bitmapCache[i] = null // placeholder while loading
                 val capturedPos = i
                 val capturedPayload = items[i].payload
-                callbacks?.onLoadArt(capturedPos, capturedPayload) { bmp ->
-                    if (capturedPos < items.size && items[capturedPos].payload == capturedPayload) {
+                val clear = callbacks?.onLoadArt(capturedPos, capturedPayload, height) { bmp ->
+                    if (bitmapCache.containsKey(capturedPos) && capturedPos < items.size && items[capturedPos].payload == capturedPayload) {
                         val currentCenter = if (width > 0) scrollEngine.scrollPageIndex() else scrollEngine.currentPage.coerceAtLeast(0)
                         val currentLo = max(0, currentCenter - PAGE_RADIUS)
                         val currentHi = min(pageCount() - 1, currentCenter + PAGE_RADIUS)
@@ -402,10 +409,18 @@ class MiniPlayer @JvmOverloads constructor(
                         }
                     }
                 }
+                if (clear != null) clearArt[i] = clear
             }
         }
 
-        bitmapCache.keys.filter { it !in lo..hi }.forEach { bitmapCache.remove(it) }
+        val keys = bitmapCache.keys.iterator()
+        while (keys.hasNext()) {
+            val position = keys.next()
+            if (position !in lo..hi) {
+                keys.remove()
+                clearArt.remove(position)?.invoke()
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1794,6 +1809,7 @@ class MiniPlayer @JvmOverloads constructor(
         // onSizeChanged from an insets change gets the correct denominator.
         prevHideDistance = hideDistance
 
+        if (h != oldh) releaseArt()
         if (w > 0) ensurePageBitmaps()
         applyPendingTy()
     }
@@ -2889,6 +2905,7 @@ class MiniPlayer @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (width > 0) ensurePageBitmaps()
         ThemeManager.addListener(this)
         suppressAutoFromRecyclerUntilIdle = false
         resetManualHandler.removeCallbacks(resetManualRunnable)
@@ -2978,6 +2995,7 @@ class MiniPlayer @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        releaseArt()
         ThemeManager.removeListener(this)
         detachFromAllRecyclerViews()
         scrollEngine.cancelAnimation()

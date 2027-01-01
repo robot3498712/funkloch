@@ -12,6 +12,15 @@ import org.junit.Test
  * playback grew the native heap without bound.
  */
 class ArtworkSamplingTest {
+    @Test
+    fun thumbnailSamplingKeepsCropRoomAndOriginalRequests() {
+        assertEquals(8, coverSampleSize(3000, 3000, 200))
+        assertEquals(2, coverSampleSize(3000, 800, 200))
+        assertEquals(2, coverSampleSize(3000, 3000, 0))
+        assertEquals(2, coverSampleSize(3000, 3000, 1080))
+        assertEquals(1, coverSampleSize(256, 256, 200))
+    }
+
 
     @Test
     fun `three thousand pixel covers decode at half size`() {

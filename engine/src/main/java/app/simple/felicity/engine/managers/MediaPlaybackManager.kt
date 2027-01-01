@@ -94,7 +94,7 @@ internal fun Audio.replayGainExtras() = android.os.Bundle().apply {
 }
 
 internal fun Audio.subsonicArtwork(): Uri? =
-    if (uri?.contains(".subsonic/song/") == true && SongUri.parse(uri)?.radio != true) uri.toUri().buildUpon().appendQueryParameter("art", "1").build()
+    if (uri?.contains(".subsonic/song/") == true) uri.toUri().buildUpon().appendQueryParameter("art", "1").build()
     else null
 
 object MediaPlaybackManager {

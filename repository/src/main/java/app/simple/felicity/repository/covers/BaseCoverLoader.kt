@@ -1,5 +1,6 @@
 package app.simple.felicity.repository.covers
 
+import app.simple.felicity.repository.subsonic.RadioIcons
 import app.simple.felicity.repository.subsonic.SongUri
 import app.simple.felicity.repository.subsonic.PodcastStore
 import app.simple.felicity.repository.subsonic.SubsonicStore
@@ -15,19 +16,33 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import app.simple.felicity.repository.R
 import app.simple.felicity.preferences.SAFPreferences
-import app.simple.felicity.repository.covers.BaseCoverLoader.loadEmbeddedArtwork
-import app.simple.felicity.repository.covers.BaseCoverLoader.loadExternalArtwork
-import app.simple.felicity.repository.covers.BaseCoverLoader.loadExternalArtworkSAF
+import app.simple.felicity.preferences.LibraryPreferences
+import app.simple.felicity.repository.covers.MediaStoreCover.loadCoverFromMediaStore
+import app.simple.felicity.repository.covers.MediaStoreCover.uriToBitmap
+import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.metadata.TagLibBridge
 import java.io.File
 
-/**
- * Core cover art loading functionality shared across all media types.
- * Think of this as the Swiss Army knife for finding album art — it tries
- * every trick in the book before giving up.
- *
- * @author Hamza417
- */
+internal class ArtworkNames(album: String?) {
+    private val name = album.orEmpty().replace(sanitize, "_").lowercase()
+    private val names = if (name.isEmpty()) common else common + listOf(name, "${name}_cover", "${name}_front", "${name}_back")
+
+    fun cacheKey(authority: String?, folder: String, target: Int) = "$authority\u0000$folder\u0000$name\u0000$target"
+
+    fun rank(filename: String): Int? {
+        val ext = extensions.indexOf(filename.substringAfterLast('.', "").lowercase())
+        if (ext < 0) return null
+        val base = names.indexOf(filename.substringBeforeLast('.').lowercase())
+        return if (base < 0) null else base * extensions.size + ext
+    }
+
+    private companion object {
+        val sanitize = Regex("[^a-zA-Z0-9.-]")
+        val common = listOf("folder", "cover", "front", "album", "albumart", "artist")
+        val extensions = listOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+    }
+}
+
 internal object BaseCoverLoader {
     private const val TAG = "BaseCoverLoader"
 
@@ -42,14 +57,8 @@ internal object BaseCoverLoader {
     private const val NEGATIVE_ENTRY_BYTES = 256
 
     /**
-     * Pre-compiled regex for sanitizing names into filesystem-safe filenames.
-     * Compiled once at class initialization to avoid repeated compilation overhead.
-     */
-    private val SANITIZE_REGEX = Regex("[^a-zA-Z0-9.-]")
-
-    /**
      * Caches the external artwork bitmap (or a "we already looked and found nothing" marker)
-     * keyed by folder path or SAF parent document ID. This prevents us from scanning the
+     * keyed by folder, album and requested size. This prevents us from scanning the
      * same folder over and over for every track inside an album — which was the main culprit
      * behind the 2-second load times.
      *
@@ -153,18 +162,18 @@ internal object BaseCoverLoader {
      * @param open Opens a fresh stream over the image bytes; called twice.
      * @return The downsampled bitmap, or null when the bytes are not a decodable image.
      */
-    private fun decodeSampled(open: () -> java.io.InputStream?): Bitmap? {
+    fun decodeSampled(target: Int = 0, open: () -> java.io.InputStream?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val options = sampledOptions(bounds.outWidth, bounds.outHeight) ?: return null
+        val options = sampledOptions(bounds.outWidth, bounds.outHeight, target) ?: return null
         return capToMaxDimension(open()?.use { BitmapFactory.decodeStream(it, null, options) })
     }
 
     /** Byte-array variant of [decodeSampled]; used for embedded artwork. */
-    private fun decodeSampled(bytes: ByteArray): Bitmap? {
+    private fun decodeSampled(bytes: ByteArray, target: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val options = sampledOptions(bounds.outWidth, bounds.outHeight) ?: return null
+        val options = sampledOptions(bounds.outWidth, bounds.outHeight, target) ?: return null
         return capToMaxDimension(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
     }
 
@@ -177,11 +186,10 @@ internal object BaseCoverLoader {
      *
      * @return null when the bounds are unusable (not an image, or a broken header).
      */
-    private fun sampledOptions(width: Int, height: Int): BitmapFactory.Options? {
+    private fun sampledOptions(width: Int, height: Int, target: Int): BitmapFactory.Options? {
         if (width <= 0 || height <= 0) return null
 
-        val longest = maxOf(width, height)
-        return BitmapFactory.Options().apply { inSampleSize = artworkSampleSize(longest) }
+        return BitmapFactory.Options().apply { inSampleSize = coverSampleSize(width, height, target) }
     }
 
     /**
@@ -204,237 +212,118 @@ internal object BaseCoverLoader {
         return scaled
     }
 
-    /**
-     * Hardcoded list of the most common album art filenames used by music rippers,
-     * media players, and tagging tools. Ordered by real-world prevalence so the
-     * most likely match is found with the fewest file-existence checks.
-     */
-    val COMMON_ARTWORK_NAMES = listOf(
-            "folder.jpg",    // Most common — Windows Media Player, MusicBrainz Picard
-            "cover.jpg",     // beets, MusicBrainz Picard alternate
-            "front.jpg",     // EAC, dBpoweramp
-            "album.jpg",     // iTunes-style rips
-            "albumart.jpg",  // Winamp, foobar2000
-            "folder.png",
-            "cover.png",
-            "front.png",
-            "album.png",
-            "albumart.png",
-            "Folder.jpg",    // Windows Explorer thumbnail convention
-            "AlbumArt.jpg"   // Windows Media Player legacy
-    )
-
-    /**
-     * Looks for common image files (folder.jpg, cover.jpg, etc.) directly inside
-     * a given directory. Only works when we have an actual [File] reference —
-     * use [loadExternalArtworkSAF] instead when dealing with content URIs.
-     *
-     * @param directory Directory to search for artwork files.
-     * @param customNames Optional extra filenames to check (e.g., album or artist name variants).
-     * @return Bitmap of the first matching artwork file, or null if none is found.
-     */
-    fun loadExternalArtwork(directory: File, customNames: List<String> = emptyList()): Bitmap? {
-        val cacheKey = directory.absolutePath
-
-        // Return a fresh copy of the cached bitmap so Glide can freely recycle the
-        // copy it receives without corrupting the master we're holding in the cache.
-        // If the cached bitmap was already recycled, we evict the stale entry and fall
-        // through to re-scan the folder. Copying under the cache lock keeps an eviction
-        // on another thread from recycling the master mid-copy.
-        externalArtworkCache.get(cacheKey)?.let { cached ->
-            val bitmap = cached.bitmap ?: return null
-            synchronized(externalArtworkCache) {
-                if (!bitmap.isRecycled) {
-                    return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
-                }
+    private fun external(context: Context, folder: String, album: String?, target: Int, source: Uri? = null): Bitmap? {
+        val names = ArtworkNames(album)
+        val key = names.cacheKey(source?.authority, folder, target)
+        synchronized(externalArtworkCache) {
+            externalArtworkCache.get(key)?.let {
+                val bitmap = it.bitmap ?: return null
+                return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
             }
-            externalArtworkCache.remove(cacheKey)
         }
-
-        val allNames = COMMON_ARTWORK_NAMES + customNames
-
-        for (filename in allNames) {
-            val artFile = File(directory, filename)
-            if (artFile.exists()) {
-                try {
-                    val bitmap = decodeSampled { artFile.inputStream() }
-                    if (bitmap != null) {
-                        Log.d(TAG, "Found external art: ${artFile.name} (${bitmap.width}x${bitmap.height})")
-                        return cacheCopyAndReturn(cacheKey, bitmap)
+        val matches = sortedMapOf<Int, Uri>()
+        fun match(filename: String, uri: () -> Uri) {
+            names.rank(filename)?.let { matches[it] = uri() }
+        }
+        val resolver = context.contentResolver
+        try {
+            if (folder.startsWith('/')) {
+                val dir = File(folder)
+                dir.list()?.forEach { file -> match(file) { Uri.fromFile(File(dir, file)) } } ?: return null
+            } else {
+                val tree = source?.takeIf { DocumentsContract.isTreeUri(it) } ?: SAFPreferences.getTreeUris().firstNotNullOfOrNull { value ->
+                    val uri = value.toUri()
+                    if (source != null && uri.authority != source.authority) return@firstNotNullOfOrNull null
+                    val root = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                            ?: return@firstNotNullOfOrNull null
+                    uri.takeIf { folder == root || folder.startsWith("$root/") || root.endsWith(':') && folder.startsWith(root) }
+                } ?: return null
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
+                val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                resolver.query(children, columns, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        match(cursor.getString(0) ?: continue) {
+                            DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(1))
+                        }
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to decode external art: ${artFile.name}", e)
-                }
+                } ?: return null
             }
+        } catch (_: Exception) {
+            return null
         }
-
-        // Store a null result so we don't re-scan this folder for future tracks.
-        externalArtworkCache.put(cacheKey, ArtworkEntry.of(null))
+        for (uri in matches.values) {
+            val bitmap = runCatching { decodeSampled(target) { resolver.openInputStream(uri) } }.getOrNull()
+            if (bitmap != null) return cacheCopyAndReturn(key, bitmap)
+        }
+        externalArtworkCache.put(key, ArtworkEntry.of(null))
         return null
     }
 
-    /**
-     * SAF-aware version of [loadExternalArtwork]. Given a content URI for an audio
-     * file, it figures out the parent folder's document ID, then asks the system
-     * for a list of that folder's children and looks for any of our known artwork
-     * filenames among them. If a match is found, we open it via the content resolver
-     * and decode it into a bitmap.
-     *
-     * This works because SAF uses document IDs that look like paths
-     * (e.g. "primary:Music/Album/song.mp3"), so we can strip the last segment to
-     * arrive at the parent ("primary:Music/Album") and query its children.
-     *
-     * @param context Android context needed to query the content resolver.
-     * @param audioUri The SAF content URI of the audio file whose folder we want to inspect.
-     * @param customNames Optional extra filenames to look for (e.g., album name variants).
-     * @return Bitmap from the first matching image file found, or null if none exists.
-     */
-    fun loadExternalArtworkSAF(context: Context, audioUri: Uri, customNames: List<String> = emptyList()): Bitmap? {
-        val docId = try {
-            DocumentsContract.getDocumentId(audioUri)
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not get document ID from URI: $audioUri", e)
-            return null
-        }
-
-        // Strip the last path segment to get the parent folder's document ID.
-        // For "primary:Music/Album/song.mp3" this gives "primary:Music/Album".
-        val parentDocId = docId.substringBeforeLast('/', missingDelimiterValue = "")
-        if (parentDocId.isEmpty()) {
-            Log.w(TAG, "Could not determine parent document ID for: $docId")
-            return null
-        }
-
-        return loadExternalArtworkSAFByDocId(context, parentDocId, customNames)
+    private fun parent(path: String): String? {
+        if (path.startsWith('/')) return File(path).parent
+        val uri = path.toUri()
+        if (uri.scheme == "file") return uri.path?.let { File(it).parent }
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        return id.substringBeforeLast('/', "").ifEmpty { null }
     }
 
-    /**
-     * The actual SAF artwork scanner — given a parent folder's document ID, it directly
-     * probes for each known artwork filename in that folder without any cursor traversal.
-     *
-     * SAF document IDs for the standard Android storage provider are path-based
-     * (e.g. "primary:Music/Album"), so we can construct a child doc ID by simply
-     * appending the filename ("primary:Music/Album/folder.jpg") and try to open it.
-     * If the file isn't there, [openInputStream] returns null and we move on.
-     * No listing, no child queries — pure hit-or-miss per filename.
-     *
-     * Both [loadExternalArtworkSAF] (which derives the parent doc ID from an audio URI)
-     * and [FolderCover] (which already has the folder doc ID directly) funnel through here
-     * so the logic and cache live in exactly one place.
-     *
-     * @param context Android context needed for the content resolver.
-     * @param parentDocId SAF document ID of the folder to inspect (e.g. "primary:Music/Album").
-     * @param customNames Optional extra filenames to look for beyond the common defaults.
-     * @return Bitmap from the first matching image, or null if the folder has no artwork.
-     */
-    fun loadExternalArtworkSAFByDocId(context: Context, parentDocId: String, customNames: List<String> = emptyList()): Bitmap? {
-        // Same recycled-bitmap guard as the file-path variant: return a fresh copy and
-        // evict the entry if Glide already recycled the cached master.
-        externalArtworkCache.get(parentDocId)?.let { cached ->
-            val bitmap = cached.bitmap ?: return null
-            synchronized(externalArtworkCache) {
-                if (!bitmap.isRecycled) {
-                    return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
-                }
-            }
-            externalArtworkCache.remove(parentDocId)
-        }
-
-        // Find the tree URI whose root covers our parent document ID.
-        val treeUri = SAFPreferences.getTreeUris().firstNotNullOfOrNull { uriStr ->
-            val candidate = uriStr.toUri()
-            val rootDocId = try {
-                DocumentsContract.getTreeDocumentId(candidate)
-            } catch (e: Exception) {
-                return@firstNotNullOfOrNull null
-            }
-            if (parentDocId.startsWith(rootDocId)) candidate else null
-        }
-
-        if (treeUri == null) {
-            Log.w(TAG, "No matching tree URI found for document: $parentDocId")
-            externalArtworkCache.put(parentDocId, ArtworkEntry.of(null))
-            return null
-        }
-
-        // Probe each known filename directly — no child listing needed.
-        // We build "parentDocId/filename.jpg", convert it to a URI, and try to open it.
-        // If the file isn't there the stream will be null, and we just try the next name.
-        for (filename in COMMON_ARTWORK_NAMES + customNames) {
-            val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, "$parentDocId/$filename")
-            val bitmap = try {
-                decodeSampled { context.contentResolver.openInputStream(childUri) }
-            } catch (e: Exception) {
-                // File doesn't exist or can't be read — not an error worth logging every time.
-                null
-            }
-
-            if (bitmap != null) {
-                Log.d(TAG, "Found SAF external art: $filename (${bitmap.width}x${bitmap.height})")
-                return cacheCopyAndReturn(parentDocId, bitmap)
+    fun load(context: Context, paths: List<String>, target: Int, album: String? = null,
+             albumId: Long? = null, folder: String? = null): Bitmap? {
+        val remote = "content://${context.packageName}.subsonic/"
+        val first = paths.firstOrNull()
+        if (first != null && !first.startsWith(remote) && LibraryPreferences.isUseMediaStoreArtwork()) {
+            runCatching { context.loadCoverFromMediaStore(first) }.getOrNull()?.let { uri ->
+                context.uriToBitmap(uri, target)?.let { return it }
             }
         }
-
-        // Nothing found — cache the negative result to skip this folder next time.
-        externalArtworkCache.put(parentDocId, ArtworkEntry.of(null))
+        val folders = mutableSetOf<String>()
+        if (folder != null && folder != first?.let(::parent)) {
+            external(context, folder, null, target)?.let { return it }
+            folders.add(folder)
+        }
+        for (path in paths) {
+            if (path.startsWith(remote)) continue
+            val dir = parent(path) ?: continue
+            if (!folders.add(dir)) continue
+            val title = album ?: if (albumId == null) AudioDatabase.getInstance(context).audioDao()?.albumForPath(path) else null
+            val source = if (path.startsWith("content://")) path.toUri() else null
+            external(context, dir, title, target, source)?.let { return it }
+            if (folders.size >= 3) break
+        }
+        val tried = mutableSetOf<String>()
+        for (index in 0 until minOf(paths.size, 5)) {
+            val path = paths[index]
+            val uri = if (path.startsWith('/')) Uri.fromFile(File(path)) else path.toUri()
+            loadEmbeddedArtwork(context, uri, albumId, target, tried)?.let { return it }
+        }
         return null
     }
 
-    /**
-     * The single entry point for pulling embedded artwork out of any audio file.
-     * Internally it tries TagLib first (better WAV/FLAC/APE support), and only
-     * falls back to MediaMetadataRetriever when TagLib comes up empty. Callers
-     * don't need to know which extractor was actually used.
-     *
-     * @param context Android context needed to open the file for both extractors.
-     * @param audioUri The URI or file path of the audio file.
-     * @return Bitmap of the embedded artwork, or null if neither extractor found one.
-     */
-    fun loadEmbeddedArtwork(context: Context, audioUri: Uri, albumId: Long? = null): Bitmap? {
+    private fun loadEmbeddedArtwork(context: Context, audioUri: Uri, albumId: Long?, target: Int, tried: MutableSet<String>): Bitmap? {
         SongUri.parse(audioUri.toString(), context.packageName)?.let { ref ->
+            if (ref.radio) return RadioIcons.bitmap(context, ref, target)
             SubsonicStore.localCover(context, ref, albumId)?.let { file ->
-                runCatching { decodeSampled { file.inputStream() } }.getOrNull()?.let { return it }
+                runCatching { decodeSampled(target) { file.inputStream() } }.getOrNull()?.let { return it }
             }
-            if (ref.cover.isBlank()) return null
+            if (ref.cover.isBlank() || !tried.add(ref.server + "/" + ref.cover)) return null
             return runCatching {
-                PodcastStore.artwork(context, ref).use { decodeSampled(it.readBytes()) }
+                PodcastStore.artwork(context, ref).use { decodeSampled(it.readBytes(), target) }
             }.getOrNull()
         }
-        return loadEmbeddedArtworkViaTagLib(context, audioUri)
-            ?: loadEmbeddedArtworkViaMMR(context, audioUri)
-    }
-
-    /**
-     * Scans through a list of song paths (or URIs — both are fine) and returns the
-     * embedded artwork from the first file that actually has one. Stops early once
-     * artwork is found to avoid unnecessary work.
-     *
-     * Each path goes through the same TagLib-first, MMR-fallback junction used by
-     * [loadEmbeddedArtwork], so WAV files and other tricky formats are handled correctly.
-     *
-     * @param context Android context needed to open content URIs via SAF.
-     * @param songPaths List of audio file paths or content URI strings to check.
-     * @param maxFiles Maximum number of files to check before giving up (default: 5).
-     * @return Bitmap or null if none of the checked files had embedded artwork.
-     */
-    fun loadEmbeddedArtworkFromPaths(context: Context, songPaths: List<String>, maxFiles: Int = 5): Bitmap? {
-        for (path in songPaths.take(maxFiles)) {
-            val bitmap = loadEmbeddedArtwork(context, path.toUri())
-            if (bitmap != null) return bitmap
-        }
-        return null
+        return loadEmbeddedArtworkViaTagLib(context, audioUri, target)
+            ?: loadEmbeddedArtworkViaMMR(context, audioUri, target)
     }
 
     /**
      * Uses TagLib (via JNI) to extract the embedded cover art. TagLib handles WAV,
      * FLAC, APE, and most other lossless formats more reliably than MMR.
      */
-    private fun loadEmbeddedArtworkViaTagLib(context: Context, audioUri: Uri): Bitmap? {
+    private fun loadEmbeddedArtworkViaTagLib(context: Context, audioUri: Uri, target: Int): Bitmap? {
         return try {
             context.contentResolver.openFileDescriptor(audioUri, "r")?.use { pfd ->
                 val bytes = TagLibBridge.nativeExtractArtworkFromFd(pfd.fd)
                 if (bytes != null && bytes.isNotEmpty()) {
-                    val bitmap = decodeSampled(bytes)
+                    val bitmap = decodeSampled(bytes, target)
                     if (bitmap != null) Log.d(TAG, "TagLib extracted artwork from: $audioUri")
                     bitmap
                 } else {
@@ -451,13 +340,13 @@ internal object BaseCoverLoader {
      * Uses MediaMetadataRetriever as a fallback for formats that TagLib missed,
      * such as certain MP4/AAC variants where the system decoder has an edge.
      */
-    private fun loadEmbeddedArtworkViaMMR(context: Context, audioUri: Uri): Bitmap? {
+    private fun loadEmbeddedArtworkViaMMR(context: Context, audioUri: Uri, target: Int): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, audioUri)
             val embeddedPicture = retriever.embeddedPicture
             if (embeddedPicture != null && embeddedPicture.isNotEmpty()) {
-                val bitmap = decodeSampled(embeddedPicture)
+                val bitmap = decodeSampled(embeddedPicture, target)
                 if (bitmap != null) Log.d(TAG, "MMR extracted artwork from: $audioUri")
                 bitmap
             } else {
@@ -475,29 +364,6 @@ internal object BaseCoverLoader {
         }
     }
 
-    /**
-     * Generate custom artwork filename variants based on a name.
-     * Useful for looking up folder.jpg alternatives named after the album or artist.
-     *
-     * @param name Name to generate variants for (e.g., album or artist name).
-     * @return List of filename variants.
-     */
-    fun generateCustomArtworkNames(name: String?): List<String> {
-        if (name.isNullOrEmpty()) return emptyList()
-
-        val sanitizedName = name.replace(SANITIZE_REGEX, "_")
-
-        return listOf(
-                "$sanitizedName.jpg", "$sanitizedName.png",
-                "${sanitizedName}_cover.jpg", "${sanitizedName}_cover.png",
-                "${sanitizedName}_front.jpg", "${sanitizedName}_back.png",
-        )
-    }
-
-    /**
-     * Returns the built-in placeholder artwork when no cover art can be found anywhere.
-     * It's not glamorous, but it's better than a crash or a blank space.
-     */
     fun loadEmptyAudioCover(context: Context): Bitmap {
         return requireNotNull(context.getDrawable(R.drawable.funkloch_cover)).toBitmap(512, 512)
     }
