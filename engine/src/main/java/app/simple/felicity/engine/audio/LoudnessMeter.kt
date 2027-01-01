@@ -153,21 +153,21 @@ class LoudnessMeter(rate: Int, private val channels: Int) {
 }
 
 /**
- * Slow levelling for radio and podcasts, which cannot be measured beforehand. Works on the audio
- * before its gain, so it never chases itself, and holds still during silence and quiet passages.
+ * Levels radio and podcasts from the input before gain. Cuts large overshoots quickly, recovers
+ * slowly and holds during silence. Only the long-term mean [lufs] is saved for the next start.
  */
-internal class LiveLevel(startDb: Float, private val known: Boolean) {
+internal class LiveLevel(startDb: Float, private val known: Boolean, startLufs: Float = TARGET - startDb) {
     private var filter: KWeighting? = null
     private var rate = 0
     private var channels = 0
     private var sum = 0.0
     private var filled = 0
-    private var average = KWeighting.energy((TARGET - startDb).toDouble())
+    private var average = KWeighting.energy(startLufs.toDouble())
+    private var fast = 0.0
     private var heard = 0
-    private var weight = if (known) 50 else 0
+    private var gain = startDb.toDouble().coerceIn(-12.0, 6.0)
 
-    var db = startDb
-        private set
+    val db get() = gain.toFloat()
     val lufs get() = KWeighting.lufs(average).toFloat()
 
     /** @return true about every ten seconds of audible sound, when the level is worth keeping. */
@@ -196,19 +196,20 @@ internal class LiveLevel(startDb: Float, private val known: Boolean) {
     }
 
     private fun block(energy: Double): Boolean {
-        val loud = KWeighting.lufs(energy)
-        if (loud < -50 || (weight > 0 && loud < lufs - 12)) return false
-        weight++
-        average += (energy - average) / weight.coerceAtMost(100)
+        fast += (energy - fast) / 10
+        if (energy < floor || fast < gate) return false
         heard++
-        val step = if (!known && heard < 50) 0.3f else 0.05f
-        // Trust the first moments of an unknown source only once there are a few of them.
-        if (weight >= 10) db += (gainFor(lufs) - db).coerceIn(-step, step)
+        average += (energy - average) / (if (known) 1800 else minOf(heard, 1800))
+        val error = TARGET - KWeighting.lufs(fast) - gain
+        val change = minOf(error / 900, error + 3).coerceIn(-0.4, 0.009)
+        gain = (gain + change).coerceIn(-12.0, 6.0)
         return heard % 100 == 0
     }
 
     companion object {
         const val TARGET = -18f
+        private val floor = KWeighting.energy(-50.0)
+        private val gate = KWeighting.energy(-40.0)
         fun gainFor(lufs: Float) = (TARGET - lufs).coerceIn(-12f, 6f)
     }
 }

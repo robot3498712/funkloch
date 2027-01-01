@@ -18,7 +18,7 @@ class ReplayGainTest {
         val median = ReplayGain.median((0..9).map { -it.toFloat() })
         assertEquals(-4.5f, median, 0f)
         assertEquals(ReplayGain(median, GainSource.ESTIMATED), ReplayGain.resolve("NaN", null, null, null, false, median, false, false))
-        assertEquals(ReplayGain(median, GainSource.LIVE), ReplayGain.resolve(null, null, null, null, false, median, false, true))
+        assertEquals(ReplayGain(-6f, GainSource.LIVE), ReplayGain.resolve(null, null, null, null, false, median, false, true))
         assertEquals(ReplayGain(-2f, GainSource.LIVE), ReplayGain.resolve(null, null, null, null, false, median, true, false))
     }
 
@@ -30,7 +30,22 @@ class ReplayGainTest {
         // A quiet song is lifted, but only as far as its peak allows.
         assertEquals(6f, gain(Loudness(-24f, 0.4f)).db, 0.001f)
         assertEquals(1f, 0.8f * gain(Loudness(-24f, 0.8f)).linear, 0.0001f)
+        assertEquals(ReplayGain(6f, GainSource.LIVE), ReplayGain.resolve(null, null, null, null, false, -5f, true, false, Loudness(-30f, 1f)))
         assertEquals(ReplayGain(-12f, GainSource.LIVE), gain(Loudness(-3f, 1f), radio = true))
+    }
+
+    @Test fun liveCorrectionsSlewFromTheCurrentValue() {
+        val ramp = ReplayGainRamp()
+        ramp.update(1f, 1, 48000)
+        ramp.update(ReplayGain(-0.4f).linear, 1, 48000)
+        repeat(4800) { ramp.next() }
+        val halfway = ramp.value
+        assertEquals((1f + ReplayGain(-0.4f).linear) / 2, halfway, 0.0001f)
+        val target = ReplayGain(-0.8f).linear
+        ramp.update(target, 1, 48000)
+        assertEquals(halfway, ramp.next(), 0.00001f)
+        repeat(9599) { ramp.next() }
+        assertEquals(target, ramp.value, 0f)
     }
 
     @Test fun onlyLateChangesRamp() {

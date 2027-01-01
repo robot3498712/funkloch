@@ -117,6 +117,7 @@ class VirtualAudioSink(
         internal set
 
     fun setReplayGain(gain: ItemGain, newTrack: Boolean = true) {
+        if (gain.live != null && gain.live.key == sourceGain.live?.key) return
         if (newTrack || !isPlaying) appliedGain = gain.linear
         sourceGain = SourceGain(gain.linear, sourceGain.track + if (newTrack) 1L else 0L, gain.live)
     }

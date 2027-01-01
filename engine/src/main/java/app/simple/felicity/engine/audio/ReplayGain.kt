@@ -7,10 +7,10 @@ import kotlin.math.pow
 enum class GainSource { TAG, MEASURED, ESTIMATED, LIVE }
 
 /** Levelling of a stream while it plays. [remember] gets its loudness from time to time. */
-class Live(val known: Boolean, val remember: (Float) -> Unit)
+class Live(val key: String, val startDb: Float, val rememberedLufs: Float?, val remember: (Float) -> Unit)
 
 /** What the player applies to one item. */
-class ItemGain(val linear: Float, val live: Live? = null)
+class ItemGain(val linear: Float, val live: Live? = null, val source: GainSource? = null)
 
 internal data class ReplayGain(val db: Float, val source: GainSource = GainSource.TAG) {
     val linear get() = 10f.pow(db / 20f)
@@ -29,7 +29,7 @@ internal data class ReplayGain(val db: Float, val source: GainSource = GainSourc
         fun resolve(track: String?, album: String?, trackPeak: String?, albumPeak: String?,
                     albumMode: Boolean, fallback: Float, podcast: Boolean, radio: Boolean, measured: Loudness? = null): ReplayGain {
             if (podcast || radio) {
-                val db = if (measured != null) LiveLevel.gainFor(measured.lufs) else if (podcast) -2f else fallback.coerceAtMost(0f)
+                val db = if (measured != null) LiveLevel.gainFor(measured.lufs) else if (podcast) -2f else -6f
                 return ReplayGain(db, GainSource.LIVE)
             }
             val t = parse(track)

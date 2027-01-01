@@ -17,7 +17,6 @@ import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -661,13 +660,16 @@ class SharedAudioMixer(
                 live = null
                 return gain.linear
             }
-            val level = live?.takeIf { liveTrack == gain.track } ?: LiveLevel(20f * log10(gain.linear), stream.known).also {
+            val level = live?.takeIf { liveTrack == gain.track } ?: LiveLevel(
+                    stream.startDb, stream.rememberedLufs != null, stream.rememberedLufs ?: LiveLevel.TARGET - stream.startDb
+            ).also {
                 live = it
                 liveTrack = gain.track
             }
+            val db = level.db
             // While ducked the stream is quieter than it really is.
             if (sink.softwareVolume >= 1f && level.feed(ready, frames, channels, rate)) stream.remember(level.lufs)
-            return 10f.pow(level.db / 20f)
+            return 10f.pow(db / 20f)
         }
 
         val envelope = GainEnvelope()

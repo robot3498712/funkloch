@@ -1169,21 +1169,26 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         audioProcessorManager.applyNightMode(enabled)
     }
 
-    private fun resolvedGain(item: MediaItem?): ReplayGain? {
+    private fun resolvedGain(item: MediaItem?): ItemGain? {
         if (!EqualizerPreferences.isAutoReplayGainEnabled()) return null
-        if (item == null) return ReplayGain(libraryGainDb.coerceAtMost(0f), GainSource.ESTIMATED)
+        if (item == null) return ItemGain(ReplayGain(libraryGainDb.coerceAtMost(0f)).linear, source = GainSource.ESTIMATED)
         val song = item.mediaId.toLongOrNull()?.let { libraryById[it] }
         val tags = item.mediaMetadata.extras
         val ref = songUri(item)
         val albumMode = EqualizerPreferences.getReplayGainMode() == EqualizerPreferences.REPLAY_GAIN_MODE_ALBUM
         val stream = liveKey(ref)
-        return ReplayGain.resolve(
+        val remembered = stream?.let { loudness.get(it, "") }
+        val gain = ReplayGain.resolve(
                 song?.replayGainTrackGain ?: tags?.getString("rg.track"),
                 song?.replayGainAlbumGain ?: tags?.getString("rg.album"),
                 song?.replayGainTrackPeak ?: tags?.getString("rg.trackPeak"),
                 song?.replayGainAlbumPeak ?: tags?.getString("rg.albumPeak"),
                 albumMode, libraryGainDb, ref?.podcast == true, ref?.radio == true,
-                if (stream != null) loudness.get(stream, "") else measured(item, song, albumMode))
+                if (stream != null) remembered else measured(item, song, albumMode))
+        val live = if (stream != null && ref != null) Live(ref.key, gain.db, remembered?.lufs) {
+            loudness.put(stream, "", Loudness(it, 1f))
+        } else null
+        return ItemGain(gain.linear, live, gain.source)
     }
 
     private fun songUri(item: MediaItem): SongUri? =
@@ -1192,8 +1197,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     /** A station, or a podcast with all of its episodes. */
     private fun liveKey(ref: SongUri?) = when {
         ref == null -> null
-        ref.radio -> "live:" + ref.key
-        ref.podcast -> "live:" + ref.key.substringBeforeLast('-')
+        ref.radio -> "live2:" + ref.key
+        ref.podcast -> "live2:" + ref.key.substringBeforeLast('-')
         else -> null
     }
 
@@ -1219,11 +1224,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         return if (all.size == album.size) LoudnessMeter.album(all) ?: own else own
     }
 
-    private fun resolveReplayGainLinear(item: MediaItem?): ItemGain {
-        val gain = resolvedGain(item) ?: return ItemGain(1f)
-        val key = item?.let { liveKey(songUri(it)) } ?: return ItemGain(gain.linear)
-        return ItemGain(gain.linear, Live(loudness.get(key, "") != null) { loudness.put(key, "", Loudness(it, 1f)) })
-    }
+    private fun resolveReplayGainLinear(item: MediaItem?) = resolvedGain(item) ?: ItemGain(1f)
 
     /** What plays now, plays next and has just played is measured before the rest of the library. */
     private fun updateLoudnessQueue(item: MediaItem?) {

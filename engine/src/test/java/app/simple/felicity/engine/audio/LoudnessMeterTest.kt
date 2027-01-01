@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -51,21 +50,78 @@ class LoudnessMeterTest {
         assertEquals(0.9f, album.peak, 0f)
     }
 
-    @Test fun radioIsLevelledSlowlyAndHoldsInSilence() {
-        val live = LiveLevel(-5f, known = false)
-        val second = sine(48000, 2, 1.0, -8.0, setOf(0, 1))
-        var last = live.db
-        repeat(30) {
-            live.feed(second, 48000, 2, 48000)
-            assertTrue(abs(live.db - last) <= 3.01f)
-            last = live.db
+    private fun LiveLevel.play(seconds: Int, dbfs: Double) {
+        val tone = sine(24000, 1, 1.0, dbfs, setOf(0))
+        repeat(seconds) { feed(tone, tone.size, 1, 24000) }
+    }
+
+    @Test fun loudRadioCutsQuicklyThenSettlesSlowly() {
+        val live = LiveLevel(-6f, known = false)
+        assertEquals(-6f, live.db, 0f)
+        live.play(4, -6.0)
+        assertTrue(live.db in -9.2f..-8.8f)
+        live.play(270, -6.0)
+        assertEquals(-12f, live.db, 0.25f)
+        assertEquals(-6f, live.lufs, 0.05f)
+    }
+
+    @Test fun quietPodcastRisesSlowlyAndSilenceHolds() {
+        val live = LiveLevel(-2f, known = false)
+        live.play(30, -32.0)
+        assertTrue(live.db in 0f..0.71f)
+        assertEquals(-32f, live.lufs, 0.05f)
+        val silence = FloatArray(24000)
+        live.feed(silence, silence.size, 1, 24000)
+        val before = live.db
+        repeat(20) { assertTrue(!live.feed(silence, silence.size, 1, 24000)) }
+        assertEquals(before, live.db, 0f)
+        live.play(120, -32.0)
+        assertEquals(6f, live.db, 0f)
+    }
+
+    @Test fun quietPassageDoesNotUndoTheCut() {
+        val live = LiveLevel(-6f, known = false)
+        live.play(10, -6.0)
+        val before = live.db
+        live.play(30, -30.0)
+        assertTrue(live.db - before in 1f..2.71f)
+    }
+
+    @Test fun lowBackgroundDoesNotStartMeasurement() {
+        val live = LiveLevel(-6f, known = false)
+        live.play(15, -44.0)
+        assertEquals(-6f, live.db, 0f)
+        live.play(1, -8.0)
+        assertEquals(-8f, live.lufs, 0.05f)
+    }
+
+    @Test fun suddenTwelveDbRiseIsMostlyCutWithinFourSeconds() {
+        val live = LiveLevel(0f, known = true)
+        live.play(10, -18.0)
+        live.play(4, -6.0)
+        assertTrue(12f + live.db in 2.9f..3.5f)
+    }
+
+    @Test fun rememberedMeanContinuesEvenWhenGainWasCapped() {
+        val live = LiveLevel(6f, known = true, startLufs = -30f)
+        assertEquals(6f, live.db, 0f)
+        live.play(10, -20.0)
+        assertEquals(-28.28f, live.lufs, 0.05f)
+    }
+
+    @Test fun liveMeasurementIsIndependentOfBufferSize() {
+        val whole = LiveLevel(-6f, known = false)
+        val split = LiveLevel(-6f, known = false)
+        val tone = sine(24000, 1, 10.0, -8.0, setOf(0))
+        assertTrue(whole.feed(tone, tone.size, 1, 24000))
+        var saves = 0
+        for (at in tone.indices step 1024) {
+            val part = tone.copyOfRange(at, minOf(at + 1024, tone.size))
+            if (split.feed(part, part.size, 1, 24000)) saves++
         }
-        assertEquals(-10f, live.db, 0.3f)
-        live.feed(FloatArray(48000 * 2 * 20), 48000 * 20, 2, 48000)
-        assertEquals(last, live.db, 0f)
-        // A known station that turns up louder moves by half a decibel per second at most.
-        val known = LiveLevel(-2f, known = true)
-        known.feed(second, 48000, 2, 48000)
-        assertTrue(known.db in -2.51f..-2f)
+        assertEquals(1, saves)
+        assertEquals(whole.db, split.db, 0f)
+        assertEquals(whole.lufs, split.lufs, 0f)
+        assertEquals(-8f, split.lufs, 0.05f)
     }
 }
