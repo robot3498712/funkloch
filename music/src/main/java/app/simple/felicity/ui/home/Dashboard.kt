@@ -28,11 +28,9 @@ import app.simple.felicity.decorations.itemdecorations.LinearHorizontalSpacingDe
 import app.simple.felicity.decorations.popups.PopupMenuItem
 import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.utils.TextViewUtils.setStartDrawable
-import app.simple.felicity.dialogs.app.AppLabel.Companion.showAppLabel
 import app.simple.felicity.dialogs.player.SleepTimerDialog.Companion.openSleepTimerDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.extensions.fragments.BaseHomeFragment
-import app.simple.felicity.preferences.MainPreferences
 import app.simple.felicity.preferences.QueueLabelPreferences
 import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Album
@@ -110,12 +108,6 @@ class Dashboard : BaseHomeFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        binding.label.setAppLabel()
-
-        binding.label.setOnClickListener {
-            childFragmentManager.showAppLabel()
-        }
 
         setupPanelsGrid()
         showMiniPlayer()
@@ -554,9 +546,6 @@ class Dashboard : BaseHomeFragment() {
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, key)
         when (key) {
-            MainPreferences.APP_LABEL -> {
-                binding.label.setAppLabel()
-            }
             // When any panel visibility preference changes, rebuild the browse grid so it
             // immediately reflects what the user just toggled — no restart required.
             in UserInterfacePreferences.ALL_PANEL_VISIBILITY_KEYS -> {

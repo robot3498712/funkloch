@@ -20,12 +20,10 @@ import app.simple.felicity.decorations.popups.PopupMenuItem
 import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.utils.TextViewUtils.setStartDrawable
 import app.simple.felicity.decorations.views.AppHeader
-import app.simple.felicity.dialogs.app.AppLabel.Companion.showAppLabel
 import app.simple.felicity.dialogs.player.SleepTimerDialog.Companion.openSleepTimerDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.extensions.fragments.BaseHomeFragment
 import app.simple.felicity.preferences.HomePreferences
-import app.simple.felicity.preferences.MainPreferences
 import app.simple.felicity.preferences.QueueLabelPreferences
 import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.server.ServerModeService
@@ -70,7 +68,6 @@ class SimpleHome : BaseHomeFragment() {
         binding.appHeader.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
         binding.recyclerView.requireAttachedMiniPlayer()
         binding.recyclerView.setupPullToSearch()
-        headerBinding.label.setAppLabel()
 
         gridLayoutManager = GridLayoutManager(requireContext(), 1)
         updateGridLayoutSpanCount()
@@ -91,10 +88,6 @@ class SimpleHome : BaseHomeFragment() {
             adapterSimpleHome!!.setLayoutType(HomePreferences.getHomeLayoutType())
             setupAdapterCallbacks()
             binding.recyclerView.adapter = adapterSimpleHome
-        }
-
-        headerBinding.label.setOnClickListener {
-            childFragmentManager.showAppLabel()
         }
 
         setupInfoStrip()
@@ -336,9 +329,6 @@ class SimpleHome : BaseHomeFragment() {
                 updateGridTypeChip()
                 binding.recyclerView.scheduleLayoutAnimation()
                 adapterSimpleHome?.notifyItemRangeChanged(0, adapterSimpleHome?.itemCount ?: 0)
-            }
-            MainPreferences.APP_LABEL -> {
-                headerBinding.label.setAppLabel()
             }
         }
     }
