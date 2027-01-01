@@ -1,0 +1,101 @@
+name: Release
+
+# A version tag builds the app, waits for approval, then signs and publishes it.
+# The release text is the message of the annotated tag.
+# A change to this file only tries out the build.
+on:
+    push:
+        tags: [ 'v*' ]
+        branches: [ master ]
+        paths: [ .github/workflows/release.yml ]
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build unsigned APK
+        runs-on: ubuntu-24.04
+        timeout-minutes: 90
+        steps:
+            -   uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+                with:
+                    persist-credentials: false
+
+            -   name: Compare tag and app version
+                if: github.ref_type == 'tag'
+                run: |
+                    version=$(grep -oP 'versionName "\K[^"]+' music/build.gradle)
+                    [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but the app is $version"; exit 1; }
+
+            -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+                with:
+                    java-version: '21'
+                    distribution: temurin
+
+            -   name: Accept Android SDK licenses
+                run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+            -   name: Run tests
+                run: |
+                    bash ./gradlew :engine:testDebugUnitTest :repository:testDebugUnitTest :music:testFossDebugUnitTest \
+                      --no-configuration-cache --console=plain
+
+            -   name: Build
+                run: |
+                    bash ./gradlew :music:assembleFossRelease --no-configuration-cache --console=plain
+                    mkdir out
+                    cp music/build/outputs/apk/foss/release/music-foss-release-unsigned.apk out/unsigned.apk
+                    cp music/build/outputs/mapping/fossRelease/mapping.txt out/
+                    cp music/build/outputs/native-debug-symbols/fossRelease/native-debug-symbols.zip out/
+
+            -   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+                with:
+                    name: unsigned
+                    path: out/
+                    if-no-files-found: error
+                    retention-days: 7
+
+    # Holds the signing key, so it runs no code from the repository or its dependencies.
+    publish:
+        name: Sign and publish
+        needs: build
+        if: github.ref_type == 'tag'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        environment: release
+        permissions:
+            contents: write
+        steps:
+            -   uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+                with:
+                    name: unsigned
+
+            -   name: Sign
+                env:
+                    KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+                    KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+                    CERTIFICATE: 766a451b5691612e42a1400fc44a709a6d61d095128528d0722636e97d5f3174
+                run: |
+                    [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] || { echo "::error::The signing secrets are missing from the release environment"; exit 1; }
+                    apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+                    key="$RUNNER_TEMP/key.jks"
+                    trap 'rm -f "$key"' EXIT
+                    base64 -d <<< "$KEYSTORE_BASE64" > "$key"
+                    apk="Funkloch-${GITHUB_REF_NAME#v}.apk"
+                    "$apksigner" sign --ks "$key" --ks-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false --out "$apk" unsigned.apk
+                    "$apksigner" verify --print-certs "$apk" | tee certs.txt
+                    grep -q "certificate SHA-256 digest: $CERTIFICATE" certs.txt || { echo "::error::Signed with a different key than earlier releases"; exit 1; }
+
+            -   name: Publish
+                env:
+                    GH_TOKEN: ${{ github.token }}
+                    GH_REPO: ${{ github.repository }}
+                run: |
+                    version="${GITHUB_REF_NAME#v}"
+                    read -r type sha < <(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '"\(.object.type) \(.object.sha)"')
+                    [ "$type" = tag ] || { echo "::error::$GITHUB_REF_NAME has no message. Create it with git tag -a"; exit 1; }
+                    gh api "repos/$GH_REPO/git/tags/$sha" --jq .message > notes.md
+                    zip -q "Funkloch-$version-crash-info.zip" mapping.txt native-debug-symbols.zip
+                    gh release create "$GITHUB_REF_NAME" "Funkloch-$version.apk" "Funkloch-$version-crash-info.zip" \
+                      --verify-tag --prerelease --title "Funkloch $version" --notes-file notes.md
